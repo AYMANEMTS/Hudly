@@ -10,6 +10,8 @@ import { DESKTOP_TOOLS } from "../tools/desktop.ts";
 import { PROJECT_TOOLS } from "../tools/projects.ts";
 import { WORK_TOOLS } from "../tools/work.ts";
 import { MEMORY_TOOLS } from "../tools/memory.ts";
+import { auditDetail, logAction } from "../audit.ts";
+import { groupOf, permissionOf } from "../permissions.ts";
 
 const ALL_TOOLS: Tool[] = [
   ...MEMORY_TOOLS,
@@ -92,11 +94,11 @@ async function* streamTurn(
   p: OpenAICompatibleProvider,
   messages: Message[],
   models: string[],
-  withTools: boolean,
+  specs: ToolSpec[],
   separate: boolean,
   signal: AbortSignal,
 ): AsyncGenerator<ChatEvent, Turn> {
-  const queue = models.map((model) => ({ model, tools: withTools }));
+  const queue = models.map((model) => ({ model, tools: specs.length > 0 }));
   const failures: string[] = [];
   const idleMs = (p.timeoutSeconds ?? 25) * 1000;
 
@@ -129,7 +131,7 @@ async function* streamTurn(
 
     try {
       const stream = await api.chat.completions.create(
-        { model, messages, stream: true, ...(tools ? { tools: toolSpecs } : {}) },
+        { model, messages, stream: true, ...(tools ? { tools: specs } : {}) },
         { signal: attempt.signal },
       );
       for await (const chunk of stream) {
@@ -200,7 +202,11 @@ export async function* chatOpenAICompatible(p: OpenAICompatibleProvider, req: Ch
     ...history,
     { role: "user", content: req.text },
   ];
-  const withTools = p.tools !== false;
+  // Tools the user turned off in Settings → Permissions are not even shown to the model.
+  const specs =
+    p.tools === false
+      ? []
+      : toolSpecs.filter((s) => s.type !== "function" || permissionOf(s.function.name, req.permissions) !== "deny");
   const ctx = { confirm: req.confirm, signal: req.signal };
 
   let models = plan(p);
@@ -208,7 +214,7 @@ export async function* chatOpenAICompatible(p: OpenAICompatibleProvider, req: Ch
   let usedModel = p.model;
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const turn: Turn = yield* streamTurn(api, p, messages, models, withTools, reply.length > 0, req.signal);
+    const turn: Turn = yield* streamTurn(api, p, messages, models, specs, reply.length > 0, req.signal);
     usedModel = turn.model;
     if (turn.text) reply += (reply ? "\n\n" : "") + turn.text;
     if (turn.calls.length === 0) break;
@@ -230,10 +236,36 @@ export async function* chatOpenAICompatible(p: OpenAICompatibleProvider, req: Ch
       const parsed = await runTool(call, req);
       let result = parsed.result;
       if (result === undefined && parsed.tool) {
-        yield { type: "tool", name: parsed.tool.label(parsed.args), ran: true };
-        result = await parsed.tool
-          .run(parsed.args, ctx)
-          .catch((err: unknown) => `Error: ${err instanceof Error ? err.message : String(err)}`);
+        const tool = parsed.tool;
+        const detail = auditDetail(parsed.args);
+        const log = (outcome: "done" | "refused" | "denied" | "error") =>
+          logAction({ tool: tool.name, group: groupOf(tool.name), detail, outcome });
+        const level = permissionOf(tool.name, req.permissions);
+        if (level === "deny") {
+          result = `NOT RUN: the user turned off this kind of action in Settings → Permissions. Tell the user plainly; do not try another way.`;
+          log("denied");
+        } else if (level === "ask" && !(await ctx.confirm(tool.label(parsed.args), detail || tool.name))) {
+          result = "NOT RUN: the user refused. Tell the user plainly that you did not do it.";
+          log("refused");
+        } else {
+          // Track refusals inside the tool too (a risky click, a PowerShell command).
+          let refused = false;
+          const toolCtx = {
+            ...ctx,
+            confirm: async (title: string, d: string) => {
+              const ok = await ctx.confirm(title, d);
+              if (!ok) refused = true;
+              return ok;
+            },
+          };
+          yield { type: "tool", name: tool.label(parsed.args), ran: true };
+          let failed = false;
+          result = await tool.run(parsed.args, toolCtx).catch((err: unknown) => {
+            failed = true;
+            return `Error: ${err instanceof Error ? err.message : String(err)}`;
+          });
+          log(failed ? "error" : refused ? "refused" : "done");
+        }
       }
       messages.push({ role: "tool", tool_call_id: call.id, content: truncate(result ?? "") });
     }

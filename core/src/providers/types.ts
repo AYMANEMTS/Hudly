@@ -1,3 +1,5 @@
+import type { Permissions } from "../../../shared/protocol.ts";
+
 export type ChatEvent =
   | { type: "text"; text: string }
   /** Status line. `ran` marks a PC tool that actually ran (so the turn must not be replayed elsewhere). */
@@ -12,6 +14,8 @@ export interface ChatRequest {
   signal: AbortSignal;
   /** Asks the user to approve an action in the chat. */
   confirm(title: string, detail: string): Promise<boolean>;
+  /** Settings → Permissions, read for this message. */
+  permissions: Permissions;
 }
 
 /** Thrown with a message that is fine to show in the chat. */

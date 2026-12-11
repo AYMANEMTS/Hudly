@@ -749,6 +749,39 @@ textarea::placeholder {
   background: rgba(255, 90, 90, 0.18);
   border-color: rgba(255, 90, 90, 0.45);
 }
+.pill.active.danger {
+  color: #fff;
+  background: rgba(255, 90, 90, 0.55);
+}
+
+/* Settings → Permissions: one row per group of tools, and the activity log. */
+.perm-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.perm-text {
+  flex: 1;
+  min-width: 0;
+}
+.perm-row .pills {
+  flex-wrap: nowrap;
+}
+.outcome {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.outcome.refused,
+.outcome.denied {
+  background: rgba(255, 190, 80, 0.2);
+}
+.outcome.error {
+  background: rgba(255, 90, 90, 0.22);
+}
 
 /* Home: reminders that are due, above the menu. */
 .reminder {

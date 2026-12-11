@@ -175,6 +175,13 @@ Principles:
     - Password fields are refused.
   - The prompt tells the assistant to reuse an already-open window instead of opening a new copy.
 
+- **Permissions and audit log** (`permissions.ts`, `audit.ts`, `src/PermissionSettings.tsx`):
+  - Tools are in 9 groups (`TOOL_GROUPS` in `shared/protocol.ts`): files, apps, clipboard, powershell, browser, desktop, projects, work, memory. Each is `allow`, `ask` or `deny`, saved in `settings.json` `permissions` (only the groups the user changed); protocol `setPermission`, `ready.permissions`.
+  - allow: the tool runs as before (its own risky-action checks still ask). ask: `ctx.confirm` before every call. deny: the tool spec is not sent to the model, and a call is answered "NOT RUN".
+  - PowerShell is ask or deny only (`levelsFor`); `resolvePermissions` drops any other value.
+  - Every call that reaches a tool is logged to `%APPDATA%/Hudly/audit.jsonl` (`logAction`): time, tool, group, a 160-char argument summary, and the outcome (done / refused / denied / error). A refusal inside the tool counts, through a wrapped `ctx.confirm`. Trimmed to 2000 lines at start. Protocol `getAudit` / `clearAudit` → `audit {entries}`.
+  - A new tool must be added to `GROUP_OF` in `permissions.ts`, or it is always allowed.
+
 ### Projects (`core/src/projects.ts`)
 
 - **Scan:** at startup, looks for `.git` up to 4 levels deep under `projectRoots`.
@@ -324,22 +331,3 @@ VITE_CORE_PORT=4799 pnpm exec vite --port 1430 --strictPort --bypass-lock
 ## 5. Status and roadmap
 
 Done: launcher window, hotkeys and tray; streaming chat with switchable providers and fallbacks; push-to-talk and streamed voice; PC, browser and desktop-app control with confirmations; project awareness across PCs; work awareness (git, Claude Code, Codex); memory and reminders; Settings for AI keys, tasks, assistant persona, work and memory; four UI languages; Windows installer; lint, tests and CI.
-
-Next, in priority order:
-
-1. **Permissions and audit log:** Allow / Ask / Deny per tool, and a log of every action taken on the PC.
-2. **Instant launcher:** local results (projects, apps, commands, memory) as you type, without the AI.
-3. **Chat history:** list and search past sessions.
-4. **Usage per reply:** tokens and, when known, cost.
-5. **Provider health:** backup models in Settings, and a reachability check (a stopped Ollama should not show as ready).
-6. **MCP client:** use any MCP server (GitHub, Jira, Slack, databases...).
-7. **Agent orchestrator:** hand a coding task to Claude Code or Codex in the right project, show progress and the diff.
-8. **Screen vision:** screenshot plus a vision model ("what is this error?").
-9. **Selected-text actions:** explain, fix, translate or reply to text selected in any app.
-10. **Code search:** ripgrep over the user's projects, read-only.
-11. **Voice:** local wake word, barge-in, local Whisper.
-12. **Proactive:** morning brief and notifications (failed CI, PRs waiting, reminders).
-13. **Smarter memory:** semantic search, memory per project, encrypted sync between PCs.
-14. **Release:** code signing, auto-update, macOS and Linux adapters.
-
-Also open: translate the messages that come from the core (errors, tool status lines), which are still English.

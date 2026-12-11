@@ -1,11 +1,12 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { ClientMessage, MemoryItem, ServerMessage } from "../shared/protocol";
+import type { AuditEntry, ClientMessage, MemoryItem, ServerMessage } from "../shared/protocol";
 import { AiSettings, type AskCore } from "./AiSettings";
 import { TaskSettings } from "./TaskSettings";
 import { AssistantSettings } from "./AssistantSettings";
 import { dueLabel, MemorySettings } from "./MemorySettings";
+import { PermissionSettings } from "./PermissionSettings";
 import { I18n, loadUiLang, saveUiLang, STRINGS, type UiLang, UI_LANGS } from "./i18n";
 import { SpeechPlayer } from "./audio";
 import { connectCore, hideWindow, onVoiceHotkey, setWindowHeight, showWindow } from "./core";
@@ -165,6 +166,8 @@ export default function App() {
   const [speaking, setSpeaking] = useState(false);
   const [selected, setSelected] = useState(0);
   const [memory, setMemory] = useState<MemoryItem[]>([]);
+  // Activity log: loaded only when the user asks for it in Settings.
+  const [audit, setAudit] = useState<AuditEntry[] | null>(null);
   // Re-checks once a minute which reminders are due.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -316,6 +319,9 @@ export default function App() {
           break;
         case "memory":
           setMemory(msg.items);
+          break;
+        case "audit":
+          setAudit(msg.entries);
           break;
         case "providerCheck":
         case "providerSaved":
@@ -731,6 +737,7 @@ export default function App() {
                     <div className="hint">{t.agentSessionsHint}</div>
                   </div>
                   <MemorySettings items={memory} lang={uiLang} send={sendCore} />
+                  <PermissionSettings permissions={info.permissions} audit={audit} lang={uiLang} send={sendCore} />
                 </>
               )}
               {info.voice && info.tasks.speak !== "off" && (

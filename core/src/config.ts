@@ -1,8 +1,17 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Language, Persona, Personality, WorkSettings } from "../../shared/protocol.ts";
+import type {
+  Language,
+  PermissionLevel,
+  Permissions,
+  Persona,
+  Personality,
+  ToolGroup,
+  WorkSettings,
+} from "../../shared/protocol.ts";
 import { getKey } from "./keys.ts";
 import { DATA_DIR, ROOT } from "./paths.ts";
+import { levelsFor, resolvePermissions } from "./permissions.ts";
 
 export { DATA_DIR, ROOT };
 
@@ -89,6 +98,8 @@ export interface AppConfig {
   tasks: { listen: ListenChoice; speak: SpeakChoice };
   /** Settings → Work. */
   work: WorkSettings;
+  /** Settings → Permissions. */
+  permissions: Permissions;
   hotkey: string;
   hideOnBlur: boolean;
   corePort: number;
@@ -111,6 +122,8 @@ interface UserSettings {
   persona?: Partial<Persona>;
   /** Settings → Work. */
   work?: Partial<WorkSettings>;
+  /** Settings → Permissions: only the groups the user changed. */
+  permissions?: Partial<Record<ToolGroup, PermissionLevel>>;
 }
 
 function loadUserSettings(): UserSettings {
@@ -129,7 +142,7 @@ export function userProviderIds(): string[] {
 
 /** Defaults + the user's settings on top. Read on every message, so changes apply without a restart. */
 export function loadConfig(): AppConfig {
-  const defaults = JSON.parse(readFileSync(CONFIG_FILE, "utf8")) as Omit<AppConfig, "tasks" | "work">;
+  const defaults = JSON.parse(readFileSync(CONFIG_FILE, "utf8")) as Omit<AppConfig, "tasks" | "work" | "permissions">;
   const user = loadUserSettings();
   const voice = defaults.voice ? { ...defaults.voice, ...user.voice } : undefined;
   const config: AppConfig = {
@@ -141,6 +154,7 @@ export function loadConfig(): AppConfig {
     voice,
     // Off until the user allows it: those sessions can hold client code and secrets.
     work: { agentSessions: false, ...user.work },
+    permissions: resolvePermissions(user.permissions),
     tasks: {
       listen:
         user.tasks?.listen ?? (voice?.provider ? { provider: voice.provider, model: voice.sttModel ?? "auto" } : "off"),
@@ -262,6 +276,14 @@ export function setWork(patch: Partial<WorkSettings>): AppConfig {
   const work = { ...user.work };
   if (typeof patch.agentSessions === "boolean") work.agentSessions = patch.agentSessions;
   saveUserSettings({ ...user, work });
+  return loadConfig();
+}
+
+/** Settings → Permissions. */
+export function setPermission(group: ToolGroup, level: PermissionLevel): AppConfig {
+  if (!levelsFor(group).includes(level)) throw new Error(`"${level}" is not allowed for ${group}.`);
+  const user = loadUserSettings();
+  saveUserSettings({ ...user, permissions: { ...user.permissions, [group]: level } });
   return loadConfig();
 }
 

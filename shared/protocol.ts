@@ -31,7 +31,49 @@ export type ClientMessage =
   /** Settings → Memory: get the list (answered with "memory"), delete one item, or all of them. */
   | { type: "getMemory" }
   | { type: "forgetMemory"; id: string }
-  | { type: "forgetAllMemory" };
+  | { type: "forgetAllMemory" }
+  /** Settings → Permissions: allow, ask or deny a group of tools. */
+  | { type: "setPermission"; group: ToolGroup; level: PermissionLevel }
+  /** Settings → Permissions: the activity log (answered with "audit"), or clear it. */
+  | { type: "getAudit" }
+  | { type: "clearAudit" };
+
+/**
+ * Tools come in groups the user can allow, make ask every time, or turn off.
+ * allow: run as usual (risky actions inside a group still ask). ask: confirm every call. deny: the model never sees them.
+ */
+export type PermissionLevel = "allow" | "ask" | "deny";
+
+export const TOOL_GROUPS = [
+  "files",
+  "apps",
+  "clipboard",
+  "powershell",
+  "browser",
+  "desktop",
+  "projects",
+  "work",
+  "memory",
+] as const;
+export type ToolGroup = (typeof TOOL_GROUPS)[number];
+export type Permissions = Record<ToolGroup, PermissionLevel>;
+
+/** Levels a group can take. PowerShell can never run without asking. */
+export function levelsFor(group: ToolGroup): PermissionLevel[] {
+  return group === "powershell" ? ["ask", "deny"] : ["allow", "ask", "deny"];
+}
+
+/** One action the assistant took (or tried), newest last in audit.jsonl. */
+export interface AuditEntry {
+  /** ISO time. */
+  at: string;
+  tool: string;
+  group: ToolGroup | null;
+  /** Short, cut summary of the arguments. */
+  detail: string;
+  /** done: ran. refused: the user said no. denied: turned off in Settings. error: it failed. */
+  outcome: "done" | "refused" | "denied" | "error";
+}
 
 /** What a memory is about. A reminder has a due date. */
 export type MemoryKind = "about" | "preference" | "project" | "decision" | "reminder";
@@ -122,6 +164,7 @@ export type ServerMessage =
       tasks: Tasks;
       persona: Persona;
       work: WorkSettings;
+      permissions: Permissions;
       voice: { current: string; options: string[]; speed: number; pitch: number } | null;
     }
   | { type: "start"; id: string }
@@ -140,4 +183,6 @@ export type ServerMessage =
   /** Answer to saveProvider. A "ready" with the new list follows when it worked. */
   | { type: "providerSaved"; reqId: string; ok: boolean; message: string }
   /** Everything the assistant remembers; sent on getMemory and after every change. */
-  | { type: "memory"; items: MemoryItem[] };
+  | { type: "memory"; items: MemoryItem[] }
+  /** The activity log, newest first; sent on getAudit and clearAudit. */
+  | { type: "audit"; entries: AuditEntry[] };

@@ -128,10 +128,6 @@ pnpm.cmd installer
 
 This makes `src-tauri/target/release/bundle/nsis/Hudly_<version>_x64-setup.exe`. It carries its own Node and installs for the current user, with no admin rights.
 
-## Roadmap
-
-Permissions and an audit log, instant local results in the launcher, an MCP client, handing coding tasks to Claude Code or Codex, screen vision, actions on selected text, a wake word, and macOS and Linux support. See [AGENTS.md](AGENTS.md#5-status-and-roadmap).
-
 ## License
 
 [MIT](LICENSE)

@@ -12,11 +12,13 @@ import {
   providerReady,
   setActiveProvider,
   setPersona,
+  setPermission,
   setWork,
   setTask,
   setVoiceSettings,
   userProviderIds,
 } from "./config.ts";
+import { clearAudit, listAudit, trimAudit } from "./audit.ts";
 import { loadKeys } from "./keys.ts";
 import { checkProvider, removeProvider, saveProvider } from "./providers-admin.ts";
 import { projectsForPrompt, scanProjects } from "./projects.ts";
@@ -197,6 +199,7 @@ function readyMessage(): ServerMessage {
     voiceHotkey: config.voice?.hotkey ?? null,
     persona: personaOf(config),
     work: config.work,
+    permissions: config.permissions,
     tasks: {
       chat: { provider: config.provider, model: config.providers[config.provider]?.model ?? "" },
       ...config.tasks,
@@ -309,6 +312,7 @@ async function runChat(
       system: systemPrompt(config) + (spoken ? spokenStyle(config.language ?? "auto") : ""),
       signal: abort.signal,
       confirm: (title, detail) => askUser(ws, id, abort.signal, title, detail),
+      permissions: config.permissions,
     };
     // Once text was shown or a PC tool ran, the turn must not be replayed on the backup provider.
     let answered = false;
@@ -368,6 +372,7 @@ async function runChat(
 
 // Every change (a tool in a chat, or Settings) reaches all open windows.
 onMemoryChange((items) => broadcast({ type: "memory", items }));
+trimAudit();
 
 const wss = new WebSocketServer({ host: "127.0.0.1", port, maxPayload: 32 * 1024 * 1024 });
 
@@ -436,6 +441,18 @@ wss.on("connection", (ws, req) => {
     } else if (msg.type === "setWork") {
       setWork(msg.work);
       broadcast(readyMessage());
+    } else if (msg.type === "setPermission") {
+      try {
+        setPermission(msg.group, msg.level);
+        broadcast(readyMessage());
+      } catch (err) {
+        send(ws, { type: "error", id: null, message: err instanceof Error ? err.message : String(err) });
+      }
+    } else if (msg.type === "getAudit") {
+      send(ws, { type: "audit", entries: listAudit() });
+    } else if (msg.type === "clearAudit") {
+      clearAudit();
+      send(ws, { type: "audit", entries: [] });
     } else if (msg.type === "setTask") {
       try {
         setTask(msg.task, msg.choice);
