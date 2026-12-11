@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import OpenAI from "openai";
-import { apiKeyFor, DATA_DIR, type OpenAICompatibleProvider } from "../config.ts";
+import { apiKeyFor, type OpenAICompatibleProvider } from "../config.ts";
 import { PC_TOOLS, type Tool, truncate } from "../tools/pc.ts";
 import { BROWSER_TOOLS } from "../tools/browser.ts";
 import { DESKTOP_TOOLS } from "../tools/desktop.ts";
@@ -12,6 +12,7 @@ import { WORK_TOOLS } from "../tools/work.ts";
 import { MEMORY_TOOLS } from "../tools/memory.ts";
 import { auditDetail, logAction } from "../audit.ts";
 import { groupOf, permissionOf } from "../permissions.ts";
+import { SESSIONS_DIR } from "../sessions.ts";
 
 const ALL_TOOLS: Tool[] = [
   ...MEMORY_TOOLS,
@@ -31,7 +32,6 @@ const MAX_HISTORY = 40;
 /** Max model <-> tools round trips for one user message. */
 // Browsing takes many small steps (open, read, click, type...).
 const MAX_ROUNDS = 20;
-const SESSIONS_DIR = join(DATA_DIR, "sessions");
 
 function loadHistory(id: string): Message[] {
   const file = join(SESSIONS_DIR, `${id}.json`);

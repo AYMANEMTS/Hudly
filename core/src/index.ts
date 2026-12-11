@@ -20,6 +20,7 @@ import {
 } from "./config.ts";
 import { clearAudit, listAudit, trimAudit } from "./audit.ts";
 import { appById, projectPath, refreshApps, searchLocal } from "./search.ts";
+import { deleteSession, listSessions, loadSession } from "./sessions.ts";
 import { launch } from "./tools/projects.ts";
 import { powershell } from "./tools/pc.ts";
 import { loadKeys } from "./keys.ts";
@@ -455,6 +456,12 @@ wss.on("connection", (ws, req) => {
       }
     } else if (msg.type === "search") {
       send(ws, { type: "searchResults", reqId: msg.reqId, results: searchLocal(msg.query) });
+    } else if (msg.type === "listSessions") {
+      send(ws, { type: "sessions", reqId: msg.reqId, items: listSessions(msg.query ?? "") });
+    } else if (msg.type === "openSession") {
+      send(ws, { type: "session", id: msg.id, messages: loadSession(msg.id) });
+    } else if (msg.type === "deleteSession") {
+      deleteSession(msg.id);
     } else if (msg.type === "launch") {
       // The user picked this result themselves: no permission check, but only ids we know are opened.
       const fail = (message: string) => send(ws, { type: "error", id: null, message });

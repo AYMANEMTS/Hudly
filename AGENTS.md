@@ -72,6 +72,8 @@ Principles:
 
 - **UI → core:**
   - `chat {id, text, sessionId, speak?}`
+  - `listSessions {reqId, query?}`, `openSession {id}`, `deleteSession {id}` (chat history)
+  - `search {reqId, query}`, `launch {kind, id, app?}` (launcher)
   - `voice {id, audio(base64 WAV), sessionId, speak?}`
   - `stop {id}`
   - `confirm {callId, approved}`
@@ -190,6 +192,13 @@ Principles:
 - Apps come from `Get-StartApps` (~1.5 s), read at start and cached for 10 minutes; uninstallers and help links are dropped.
 - `launch {kind, id, app?}`: a project opens in VS Code (Folder / Terminal buttons on the row), an app through `shell:AppsFolder\<AppID>`. The core only opens ids it knows (`projectPath`, `appById`), never a path sent by the UI. This is the user's own action, so there is no permission check or audit entry. The window hides after a launch.
 
+### Chat history (`core/src/sessions.ts`, `src/History.tsx`)
+
+- Each chat is one file in `%APPDATA%/Hudly/sessions/<id>.json`, written by the openai-compatible provider (user text + final answers, last 40 messages).
+- History (Ctrl+L, the home menu, the footer button) lists them newest first: first question as title, last answer as preview, time. The search bar filters while History is open (`listSessions {reqId, query}` → `sessions`): every word must appear in the chat, case and accents ignored. Tool output and system text are never searched or shown.
+- Opening one (`openSession {id}` → `session {id, messages}`) shows the whole chat in the log view and continues it on the **active** AI (`<provider>:<id>`). The chat already on screen is shown as is, since it has more (tool lines, confirmations) than the file.
+- `deleteSession {id}` removes the file (two clicks in the UI). Ids are checked against `^[\w-]+$`, so a crafted id cannot reach another file.
+
 ### Projects (`core/src/projects.ts`)
 
 - **Scan:** at startup, looks for `.git` up to 4 levels deep under `projectRoots`.
@@ -228,7 +237,8 @@ Principles:
   - **Panel** below it, with four views:
     - home: menu rows (Projects, Applications, System, Clipboard send a ready question; History, Settings). My day (Ctrl+5) asks what the user worked on today. Ctrl+1–5, arrow keys + Enter on an empty input.
     - chat: only the last exchange.
-    - log (Ctrl+L): the whole session.
+    - history (Ctrl+L): past chats with search (see Chat history).
+    - log: the whole open chat.
     - settings (Ctrl+,): providers, voice pills, Pitch/Speed ±, Test.
   - Panel footer: status hint or model, the voice on/mute toggle, and (outside home) History, Settings, New.
   - Messages are rendered with react-markdown and remark-gfm. Confirmation cards show Confirmer / Rfed.

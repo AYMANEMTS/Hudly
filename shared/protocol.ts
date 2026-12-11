@@ -39,8 +39,28 @@ export type ClientMessage =
   | { type: "clearAudit" }
   /** Launcher: local results for what the user is typing (answered with "searchResults"). */
   | { type: "search"; reqId: number; query: string }
+  /** Chat history: list past chats (answered with "sessions"), open one ("session"), delete one. */
+  | { type: "listSessions"; reqId: number; query?: string }
+  | { type: "openSession"; id: string }
+  | { type: "deleteSession"; id: string }
   /** Launcher: open a result. Projects open in VS Code unless `app` says otherwise. */
   | { type: "launch"; kind: "project" | "app"; id: string; app?: "vscode" | "explorer" | "terminal" };
+
+/** A past chat in the history list. `id` is the file id, without the provider prefix. */
+export interface SessionSummary {
+  id: string;
+  /** The first question, cut to one line. */
+  title: string;
+  /** The last answer, cut to one line. */
+  preview: string;
+  count: number;
+  updatedAt: string;
+}
+
+export interface SessionMessage {
+  role: "user" | "assistant";
+  text: string;
+}
 
 /** A local launcher result. */
 export interface SearchResult {
@@ -200,4 +220,7 @@ export type ServerMessage =
   /** The activity log, newest first; sent on getAudit and clearAudit. */
   | { type: "audit"; entries: AuditEntry[] }
   /** Answer to search; reqId lets the UI drop answers to older keystrokes. */
-  | { type: "searchResults"; reqId: number; results: SearchResult[] };
+  | { type: "searchResults"; reqId: number; results: SearchResult[] }
+  | { type: "sessions"; reqId: number; items: SessionSummary[] }
+  /** A past chat to show and continue; messages is null when it no longer exists. */
+  | { type: "session"; id: string; messages: SessionMessage[] | null };

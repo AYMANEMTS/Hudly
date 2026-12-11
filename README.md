@@ -24,7 +24,7 @@ Everything else stays on your machine.
 | **Alt+Space**            | Show or hide Hudly                                               |
 | **Hold Alt+Shift+Space** | Talk; release to send. Works from any app                        |
 | **Ctrl+1–5**             | Quick actions: Projects, Applications, System, Clipboard, My day |
-| **Ctrl+L**               | History of the current chat                                      |
+| **Ctrl+L**               | Past chats: search, open and continue one                        |
 | **Ctrl+,**               | Settings                                                         |
 | **Ctrl+N**               | New chat                                                         |
 | **Esc**                  | Stop the voice, cancel a recording, or hide                      |

@@ -1,7 +1,15 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { AuditEntry, ClientMessage, MemoryItem, SearchResult, ServerMessage } from "../shared/protocol";
+import type {
+  AuditEntry,
+  ClientMessage,
+  MemoryItem,
+  SearchResult,
+  ServerMessage,
+  SessionSummary,
+} from "../shared/protocol";
+import { History } from "./History";
 import { matchScore } from "../shared/match";
 import { Launcher, type LauncherRow } from "./Launcher";
 import { AiSettings, type AskCore } from "./AiSettings";
@@ -163,6 +171,11 @@ export default function App() {
   const [input, setInput] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [showLog, setShowLog] = useState(false);
+  // Past chats: the list is loaded when the History view opens and as the user types a filter.
+  const [showHistory, setShowHistory] = useState(false);
+  const [sessions, setSessions] = useState<SessionSummary[] | null>(null);
+  const [historySel, setHistorySel] = useState(0);
+  const historySeq = useRef(0);
   const [showSettings, setShowSettings] = useState(false);
   const [recording, setRecording] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -201,11 +214,11 @@ export default function App() {
   const feedRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // Latest values for callbacks registered once (voice hotkey).
-  const live = useRef({ sessionId, busy: false, vox });
+  const live = useRef({ sessionId, busy: false, vox, provider: "" });
 
   const busy = messages.find((m) => m.streaming);
   const name = info?.assistantName ?? "Hudly";
-  live.current = { sessionId, busy: busy !== undefined, vox };
+  live.current = { sessionId, busy: busy !== undefined, vox, provider: info?.provider ?? "" };
 
   const toggleVox = () => {
     if (vox) player.current.stop();
@@ -328,6 +341,23 @@ export default function App() {
           break;
         case "audit":
           setAudit(msg.entries);
+          break;
+        case "sessions":
+          if (msg.reqId === historySeq.current) setSessions(msg.items);
+          break;
+        case "session":
+          if (!msg.messages) {
+            setNotice(tRef.current.noChatsFound);
+            break;
+          }
+          player.current.stop();
+          setChat({
+            // Continue it on the active AI: all openai-compatible providers share these files.
+            sessionId: `${live.current.provider}:${msg.id}`,
+            messages: msg.messages.map((m, i) => ({ id: `h${i}-${msg.id}`, role: m.role, text: m.text, tools: [] })),
+          });
+          setShowHistory(false);
+          setShowLog(true);
           break;
         case "searchResults":
           // Answers to older keystrokes arrive late: keep only the newest.
@@ -467,6 +497,7 @@ export default function App() {
     player.current.stop();
     setChat({ messages: [], sessionId: null });
     setShowLog(false);
+    setShowHistory(false);
     setShowSettings(false);
     setSelected(0);
     inputRef.current?.focus();
@@ -512,10 +543,15 @@ export default function App() {
 
   const toggleLog = () => {
     setShowSettings(false);
-    setShowLog((v) => !v);
+    setShowLog(false);
+    setInput("");
+    setSessions(null);
+    setHistorySel(0);
+    setShowHistory((v) => !v);
   };
   const toggleSettings = () => {
     setShowLog(false);
+    setShowHistory(false);
     setShowSettings((v) => !v);
   };
 
@@ -532,7 +568,42 @@ export default function App() {
 
   // First run (or the active AI lost its key): nothing can answer, so go straight to Settings → AI.
   const setupNeeded = info !== null && !info.providers.find((p) => p.id === info.provider)?.ready;
-  const view = showSettings || setupNeeded ? "settings" : showLog ? "log" : messages.length ? "chat" : "home";
+  const view =
+    showSettings || setupNeeded
+      ? "settings"
+      : showHistory
+        ? "history"
+        : showLog
+          ? "log"
+          : messages.length
+            ? "chat"
+            : "home";
+
+  // --- history --------------------------------------------------------------
+  // The search bar filters the list while History is open.
+  useEffect(() => {
+    if (view !== "history") return;
+    setHistorySel(0);
+    const seq = ++historySeq.current;
+    const timer = setTimeout(() => sendCore({ type: "listSessions", reqId: seq, query: input.trim() }), 120);
+    return () => clearTimeout(timer);
+  }, [view, input, sendCore]);
+
+  const openSession = (item: SessionSummary) => {
+    if (busy) return;
+    setInput("");
+    // The chat on screen has more (tool lines, confirmations) than the file: just show it.
+    if (sessionId?.endsWith(`:${item.id}`)) {
+      setShowHistory(false);
+      setShowLog(true);
+    } else sendCore({ type: "openSession", id: item.id });
+  };
+
+  const removeSession = (item: SessionSummary) => {
+    sendCore({ type: "deleteSession", id: item.id });
+    setSessions((list) => list?.filter((s) => s.id !== item.id) ?? null);
+    if (sessionId?.endsWith(`:${item.id}`)) setChat({ messages: [], sessionId: null });
+  };
 
   // --- launcher -------------------------------------------------------------
   const query = input.trim();
@@ -588,6 +659,7 @@ export default function App() {
           setRecording(false);
         } else if (player.current.speaking) player.current.stop();
         else if (showSettings) setShowSettings(false);
+        else if (showHistory) setShowHistory(false);
         else if (showLog) setShowLog(false);
         else hideWindow();
       } else if (e.ctrlKey && k === "n") {
@@ -674,10 +746,18 @@ export default function App() {
               ref={inputRef}
               value={input}
               rows={1}
-              placeholder={t.askPlaceholder(name)}
+              placeholder={view === "history" ? t.searchChats : t.askPlaceholder(name)}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
-                if (showLauncher && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                if (view === "history" && sessions?.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                  e.preventDefault();
+                  const n = sessions.length;
+                  setHistorySel((s) => (s + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+                } else if (view === "history" && e.key === "Enter") {
+                  e.preventDefault();
+                  const item = sessions?.[Math.min(historySel, sessions.length - 1)];
+                  if (item) openSession(item);
+                } else if (showLauncher && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
                   e.preventDefault();
                   const n = launcherRows.length;
                   setLaunchSel((s) => (s + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
@@ -755,6 +835,19 @@ export default function App() {
                 </button>
               ))}
             </div>
+          )}
+
+          {view === "history" && (
+            <History
+              items={sessions}
+              selected={Math.min(historySel, (sessions?.length ?? 1) - 1)}
+              currentId={sessionId?.slice(sessionId.indexOf(":") + 1) ?? null}
+              query={input.trim()}
+              lang={uiLang}
+              onHover={setHistorySel}
+              onOpen={openSession}
+              onDelete={removeSession}
+            />
           )}
 
           {(view === "chat" || view === "log") && (
@@ -860,7 +953,7 @@ export default function App() {
             </button>
             {view !== "home" && (
               <>
-                <button className={`foot-btn ${showLog ? "on" : ""}`} onClick={toggleLog} title={t.historyTip}>
+                <button className={`foot-btn ${showHistory ? "on" : ""}`} onClick={toggleLog} title={t.historyTip}>
                   <HistoryIcon />
                 </button>
                 <button
