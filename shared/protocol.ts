@@ -1,0 +1,143 @@
+// Messages between the UI (Tauri webview) and the core (Node),
+// sent as JSON over a localhost WebSocket.
+
+export type ClientMessage =
+  /** `speak`: also read the answer aloud (the HUD's VOX switch). */
+  | { type: "chat"; id: string; text: string; sessionId: string | null; speak?: boolean }
+  /** A voice message: 16 kHz mono WAV, base64. The core transcribes it, then answers. */
+  | { type: "voice"; id: string; audio: string; sessionId: string | null; speak?: boolean }
+  | { type: "stop"; id: string }
+  | { type: "setProvider"; provider: string }
+  /** Change the assistant's voice: which TTS voice, speed, and pitch (saved in the config). */
+  | { type: "setVoice"; voice?: string; speed?: number; pitch?: number }
+  /** Say this text with the current voice (the HUD's voice test). */
+  | { type: "say"; id: string; text: string }
+  /** The user's answer to a "confirm" request. */
+  | { type: "confirm"; callId: string; approved: boolean }
+  /**
+   * Settings: try an AI server before saving it. Lists its models and, when `model` is given,
+   * sends one tiny chat to check the key and model work. `id` = reuse that saved provider's key.
+   */
+  | { type: "checkProvider"; reqId: string; id?: string; baseUrl: string; apiKey?: string; model?: string }
+  /** Settings: add or update one of the user's AI providers and make it the active one. No apiKey = keep the saved key. */
+  | { type: "saveProvider"; reqId: string; id: string; label: string; baseUrl: string; apiKey?: string; model: string }
+  | { type: "removeProvider"; id: string }
+  /** Settings → Tasks: which provider and model does a job. Listen can be "off"; speak can be "windows" or "off". */
+  | { type: "setTask"; task: "chat" | "listen" | "speak"; choice: TaskChoice | "off" | "windows" }
+  /** Settings → Assistant: name, personality, language... Only the fields given change. */
+  | { type: "setPersona"; persona: Partial<Persona> }
+  /** Settings → Work: what the assistant may read to know the user's work. */
+  | { type: "setWork"; work: Partial<WorkSettings> }
+  /** Settings → Memory: get the list (answered with "memory"), delete one item, or all of them. */
+  | { type: "getMemory" }
+  | { type: "forgetMemory"; id: string }
+  | { type: "forgetAllMemory" };
+
+/** What a memory is about. A reminder has a due date. */
+export type MemoryKind = "about" | "preference" | "project" | "decision" | "reminder";
+
+/** One thing the assistant remembers between chats (memory.json, this PC only). */
+export interface MemoryItem {
+  id: string;
+  text: string;
+  kind: MemoryKind;
+  /** Project id when it is about one project. */
+  project?: string;
+  /** ISO time: a reminder is shown from then on, until the user says it is done. */
+  due?: string;
+  created: string;
+  updated?: string;
+}
+
+/** Settings → Work. Git activity is always on; the coding-agent history is opt-in. */
+export interface WorkSettings {
+  /** Read Claude Code and Codex sessions on this PC (they can hold client code and secrets). */
+  agentSessions: boolean;
+}
+
+/** Which language the assistant answers in. "auto" = the language the user wrote in. */
+export type Language = "auto" | "en" | "fr" | "ar" | "darija";
+export const LANGUAGES: { id: Language; label: string }[] = [
+  { id: "auto", label: "Auto" },
+  { id: "en", label: "English" },
+  { id: "fr", label: "Français" },
+  { id: "ar", label: "العربية" },
+  { id: "darija", label: "Darija" },
+];
+
+/** Ready-made characters; the prompt text for each lives in the core. */
+export type Personality = "crew" | "jarvis" | "funny" | "direct";
+export const PERSONALITIES: { id: Personality; label: string; hint: string }[] = [
+  { id: "crew", label: "Energetic", hint: "Cheerful, loyal, fast" },
+  { id: "jarvis", label: "Butler", hint: "Calm, polite, professional" },
+  { id: "funny", label: "Funny", hint: "Playful, light jokes" },
+  { id: "direct", label: "Direct", hint: "Answer first, no small talk" },
+];
+
+/** Who the assistant is and who it talks to (Settings → Assistant). */
+export interface Persona {
+  assistantName: string;
+  userName: string;
+  /** One line about the user, e.g. "a developer who works on Laravel and Flutter apps". */
+  userAbout: string;
+  personality: Personality;
+  /** Extra instructions in the user's own words, e.g. "call me boss". */
+  personalityNote: string;
+  language: Language;
+}
+
+/** One job done by one model of one provider. */
+export interface TaskChoice {
+  provider: string;
+  model: string;
+}
+
+export interface Tasks {
+  chat: TaskChoice;
+  listen: TaskChoice | "off";
+  speak: TaskChoice | "windows" | "off";
+}
+
+export interface ProviderInfo {
+  id: string;
+  /** Display name, e.g. "OpenAI". */
+  label: string;
+  type: string;
+  model: string;
+  /** False when the key it needs is missing. */
+  ready: boolean;
+  /** Added by the user in Settings: can be edited and removed. */
+  custom: boolean;
+  baseUrl?: string;
+}
+
+export type ServerMessage =
+  | {
+      type: "ready";
+      assistantName: string;
+      profile: string;
+      provider: string;
+      providers: ProviderInfo[];
+      voiceHotkey: string | null;
+      tasks: Tasks;
+      persona: Persona;
+      work: WorkSettings;
+      voice: { current: string; options: string[]; speed: number; pitch: number } | null;
+    }
+  | { type: "start"; id: string }
+  /** What the user said in a voice message. */
+  | { type: "transcript"; id: string; text: string }
+  | { type: "delta"; id: string; text: string }
+  | { type: "tool"; id: string; name: string }
+  /** The assistant wants to do something that needs the user's OK (e.g. run a PowerShell command). */
+  | { type: "confirm"; id: string; callId: string; title: string; detail: string }
+  | { type: "done"; id: string; sessionId: string; model: string }
+  /** Part of the spoken answer: MP3 or WAV (base64), played in `seq` order. `audio: null` = nothing to play (end marker or skipped). */
+  | { type: "speech"; id: string; seq: number; audio: string | null; last: boolean }
+  | { type: "error"; id: string | null; message: string }
+  /** Answer to checkProvider: the models the server lists, and whether the test chat worked. */
+  | { type: "providerCheck"; reqId: string; ok: boolean; message: string; models: string[] }
+  /** Answer to saveProvider. A "ready" with the new list follows when it worked. */
+  | { type: "providerSaved"; reqId: string; ok: boolean; message: string }
+  /** Everything the assistant remembers; sent on getMemory and after every change. */
+  | { type: "memory"; items: MemoryItem[] };

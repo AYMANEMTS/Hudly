@@ -1,0 +1,15 @@
+{
+  "assistantName": "Hudly",
+  "userName": "",
+  "provider": "",
+  "providers": {},
+  "voice": {
+    "hotkey": "Alt+Shift+Space",
+    "ttsVoice": "alloy",
+    "ttsSpeed": 1,
+    "pitch": 1
+  },
+  "hotkey": "Alt+Space",
+  "hideOnBlur": true,
+  "corePort": 4777
+}

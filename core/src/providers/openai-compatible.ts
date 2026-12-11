@@ -1,0 +1,247 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import OpenAI from "openai";
+import { apiKeyFor, DATA_DIR, type OpenAICompatibleProvider } from "../config.ts";
+import { PC_TOOLS, type Tool, truncate } from "../tools/pc.ts";
+import { BROWSER_TOOLS } from "../tools/browser.ts";
+import { DESKTOP_TOOLS } from "../tools/desktop.ts";
+import { PROJECT_TOOLS } from "../tools/projects.ts";
+import { WORK_TOOLS } from "../tools/work.ts";
+import { MEMORY_TOOLS } from "../tools/memory.ts";
+
+const ALL_TOOLS: Tool[] = [
+  ...MEMORY_TOOLS,
+  ...PROJECT_TOOLS,
+  ...WORK_TOOLS,
+  ...PC_TOOLS,
+  ...BROWSER_TOOLS,
+  ...DESKTOP_TOOLS,
+];
+import { type ChatEvent, type ChatRequest, friendlyError, ProviderError } from "./types.ts";
+
+type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
+type ToolSpec = OpenAI.Chat.Completions.ChatCompletionTool;
+
+/** Keep the last N user/assistant messages so long chats stay within context. */
+const MAX_HISTORY = 40;
+/** Max model <-> tools round trips for one user message. */
+// Browsing takes many small steps (open, read, click, type...).
+const MAX_ROUNDS = 20;
+const SESSIONS_DIR = join(DATA_DIR, "sessions");
+
+function loadHistory(id: string): Message[] {
+  const file = join(SESSIONS_DIR, `${id}.json`);
+  return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Message[]) : [];
+}
+
+function saveHistory(id: string, messages: Message[]): void {
+  mkdirSync(SESSIONS_DIR, { recursive: true });
+  writeFileSync(join(SESSIONS_DIR, `${id}.json`), JSON.stringify(messages.slice(-MAX_HISTORY), null, 2));
+}
+
+function client(p: OpenAICompatibleProvider): OpenAI {
+  return new OpenAI({
+    baseURL: p.baseUrl,
+    // Local servers (Ollama, LM Studio) ignore the key but the SDK requires one.
+    apiKey: apiKeyFor(p) ?? "not-needed",
+    maxRetries: 0, // retries are handled below, per model
+    // A busy upstream can take 20s+ just to say no; give up and move on instead.
+    timeout: (p.timeoutSeconds ?? 25) * 1000,
+  });
+}
+
+/** Model + attempt order: each model is tried `attempts` times before the next one. */
+function plan(p: OpenAICompatibleProvider, models = [p.model, ...(p.fallbackModels ?? [])]): string[] {
+  const attempts = p.attempts ?? 1;
+  return models.flatMap((m) => Array.from({ length: attempts }, () => m));
+}
+
+function describe(err: unknown): { message: string; fatal: boolean } {
+  const message = err instanceof Error ? err.message : String(err);
+  const status = err instanceof OpenAI.APIError ? err.status : undefined;
+  return { message, fatal: status === 401 };
+}
+
+const toolSpecs: ToolSpec[] = ALL_TOOLS.map((t) => ({
+  type: "function",
+  function: { name: t.name, description: t.description, parameters: t.parameters },
+}));
+
+/** A tool call as streamed, plus any provider-specific fields (Gemini's thought signature) to send back unchanged. */
+interface ToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+  extra: Record<string, unknown>;
+}
+
+interface Turn {
+  text: string;
+  calls: ToolCall[];
+  model: string;
+}
+
+/**
+ * One model call, streamed. Tries the models in order until one answers.
+ * A model that can't use tools is retried once without them (it can still chat).
+ */
+async function* streamTurn(
+  api: OpenAI,
+  p: OpenAICompatibleProvider,
+  messages: Message[],
+  models: string[],
+  withTools: boolean,
+  separate: boolean,
+  signal: AbortSignal,
+): AsyncGenerator<ChatEvent, Turn> {
+  const queue = models.map((model) => ({ model, tools: withTools }));
+  const failures: string[] = [];
+  const idleMs = (p.timeoutSeconds ?? 25) * 1000;
+
+  for (let i = 0; i < queue.length; i++) {
+    const { model, tools } = queue[i];
+    if (i > 0) {
+      const prev = queue[i - 1];
+      yield {
+        type: "tool",
+        name:
+          prev.model === model
+            ? `${model} can't use tools, answering without them`
+            : `${prev.model} busy, trying ${model}`,
+      };
+      await sleep(300, undefined, { signal });
+    }
+
+    let text = "";
+    let usedModel = model;
+    const calls: ToolCall[] = [];
+    // Watchdog: a stream that goes quiet for too long counts as a failure.
+    const attempt = new AbortController();
+    const onAbort = () => attempt.abort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    let idle = setTimeout(() => attempt.abort(), idleMs);
+    const progress = () => {
+      clearTimeout(idle);
+      idle = setTimeout(() => attempt.abort(), idleMs);
+    };
+
+    try {
+      const stream = await api.chat.completions.create(
+        { model, messages, stream: true, ...(tools ? { tools: toolSpecs } : {}) },
+        { signal: attempt.signal },
+      );
+      for await (const chunk of stream) {
+        if (chunk.model) usedModel = chunk.model;
+        const delta = chunk.choices[0]?.delta;
+        if (delta?.content) {
+          // Only real content counts as progress: some gateways send empty keep-alive chunks while queued.
+          progress();
+          if (!text && separate) yield { type: "text", text: "\n\n" };
+          text += delta.content;
+          yield { type: "text", text: delta.content };
+        }
+        for (const tc of delta?.tool_calls ?? []) {
+          progress();
+          const { index, id, function: fn, type: _type, ...extra } = tc as typeof tc & Record<string, unknown>;
+          const call = (calls[index ?? 0] ??= { id: "", name: "", arguments: "", extra: {} });
+          if (id) call.id = id;
+          if (fn?.name) call.name = call.name && !call.name.endsWith(fn.name) ? call.name + fn.name : fn.name;
+          if (fn?.arguments) call.arguments += fn.arguments;
+          Object.assign(call.extra, extra);
+        }
+      }
+    } catch (err) {
+      if (signal.aborted) throw err;
+      const { message, fatal } = attempt.signal.aborted
+        ? { message: "No answer in time.", fatal: false }
+        : describe(err);
+      // Half an answer already shown, or a bad key: trying again would not help.
+      if (text || fatal) throw new ProviderError(friendlyError(message));
+      if (tools && /tool|function/i.test(message)) queue.splice(i + 1, 0, { model, tools: false });
+      failures.push(`${model}: ${message.slice(0, 160)}`);
+      continue;
+    } finally {
+      clearTimeout(idle);
+      signal.removeEventListener("abort", onAbort);
+    }
+
+    const realCalls = calls.filter(Boolean).map((c, n) => ({ ...c, id: c.id || `call_${n}` }));
+    if (!text && realCalls.length === 0) {
+      failures.push(`${model}: empty answer`);
+      continue;
+    }
+    return { text, calls: realCalls, model: usedModel };
+  }
+
+  throw new ProviderError(`No model answered.\n${[...new Set(failures)].map((f) => `- ${f}`).join("\n")}`);
+}
+
+async function runTool(
+  call: ToolCall,
+  _req: ChatRequest,
+): Promise<{ tool: Tool | undefined; args: Record<string, unknown>; result?: string }> {
+  const tool = ALL_TOOLS.find((t) => t.name === call.name);
+  if (!tool) return { tool, args: {}, result: `Unknown tool "${call.name}".` };
+  try {
+    return { tool, args: JSON.parse(call.arguments || "{}") as Record<string, unknown> };
+  } catch {
+    return { tool, args: {}, result: `Invalid JSON arguments: ${call.arguments.slice(0, 200)}` };
+  }
+}
+
+export async function* chatOpenAICompatible(p: OpenAICompatibleProvider, req: ChatRequest): AsyncGenerator<ChatEvent> {
+  const api = client(p);
+  const sessionId = req.sessionId ?? randomUUID();
+  const history = req.sessionId ? loadHistory(sessionId) : [];
+  const messages: Message[] = [
+    { role: "system", content: req.system },
+    ...history,
+    { role: "user", content: req.text },
+  ];
+  const withTools = p.tools !== false;
+  const ctx = { confirm: req.confirm, signal: req.signal };
+
+  let models = plan(p);
+  let reply = "";
+  let usedModel = p.model;
+
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    const turn: Turn = yield* streamTurn(api, p, messages, models, withTools, reply.length > 0, req.signal);
+    usedModel = turn.model;
+    if (turn.text) reply += (reply ? "\n\n" : "") + turn.text;
+    if (turn.calls.length === 0) break;
+    // Stick with the model that answered for the rest of this message.
+    models = [turn.model, ...models.filter((m) => m !== turn.model)];
+
+    messages.push({
+      role: "assistant",
+      content: turn.text || null,
+      tool_calls: turn.calls.map((c) => ({
+        id: c.id,
+        type: "function" as const,
+        function: { name: c.name, arguments: c.arguments || "{}" },
+        ...c.extra,
+      })),
+    });
+
+    for (const call of turn.calls) {
+      const parsed = await runTool(call, req);
+      let result = parsed.result;
+      if (result === undefined && parsed.tool) {
+        yield { type: "tool", name: parsed.tool.label(parsed.args), ran: true };
+        result = await parsed.tool
+          .run(parsed.args, ctx)
+          .catch((err: unknown) => `Error: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      messages.push({ role: "tool", tool_call_id: call.id, content: truncate(result ?? "") });
+    }
+
+    if (round === MAX_ROUNDS - 1 && !reply) reply = "Wslt l limite dyal l khatawat. 3awed sowlni b tari9a khra.";
+  }
+
+  if (!reply.trim()) throw new ProviderError("The model used its tools but did not write an answer. 3awed sowl.");
+  saveHistory(sessionId, [...history, { role: "user", content: req.text }, { role: "assistant", content: reply }]);
+  yield { type: "done", sessionId, model: usedModel };
+}

@@ -1,0 +1,768 @@
+/* Hudly launcher: two frosted-glass panels (search bar + list), Spotlight style.
+   Neutral graphite glass; the only color is the status light, which follows the assistant's state. */
+:root {
+  --ink: #f5f5f7;
+  --dim: rgba(245, 245, 247, 0.55);
+  --faint: rgba(245, 245, 247, 0.32);
+  --hover: rgba(255, 255, 255, 0.08);
+  --edge: rgba(255, 255, 255, 0.16);
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink);
+  color-scheme: dark;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+.muted {
+  color: var(--dim);
+}
+
+/* ---------- Layout ---------- */
+.launcher {
+  --lvl: 0;
+  --light: #9aa0a6;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px;
+}
+.launcher.standby {
+  --light: #7ee0a1;
+}
+.launcher.thinking,
+.launcher.working {
+  --light: #6cc4ff;
+}
+.launcher.speaking {
+  --light: #f4c542;
+}
+.launcher.listening,
+.launcher.alert {
+  --light: #ff5a64;
+}
+
+/* Frosted glass: a silver sheen over dark graphite, a bright top edge, soft shadow. */
+.glass {
+  position: relative;
+  background:
+    linear-gradient(
+      115deg,
+      rgba(255, 255, 255, 0.1) 0%,
+      rgba(255, 255, 255, 0.02) 38%,
+      rgba(255, 255, 255, 0.07) 60%,
+      rgba(255, 255, 255, 0.01) 100%
+    ),
+    linear-gradient(180deg, rgba(52, 52, 56, 0.97), rgba(28, 28, 31, 0.98));
+  backdrop-filter: blur(24px) saturate(1.4);
+  border: 1px solid var(--edge);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+/* ---------- Search bar ---------- */
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 66px;
+  padding-block: 10px;
+  padding-inline: 22px 12px;
+  border-radius: 33px;
+}
+.bar.rec {
+  border-color: rgba(255, 90, 100, 0.55);
+}
+.light {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--light);
+  box-shadow: 0 0 calc(6px + var(--lvl) * 18px) var(--light);
+  transform: scale(calc(1 + var(--lvl) * 0.8));
+  transition: background 0.3s;
+}
+.thinking .light,
+.working .light,
+.alert .light {
+  animation: pulse 1s ease-in-out infinite;
+}
+.offline .light {
+  box-shadow: none;
+}
+textarea {
+  flex: 1;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  font-size: 21px;
+  font-weight: 300;
+  line-height: 1.35;
+  max-height: 120px;
+  field-sizing: content;
+  padding: 0;
+  caret-color: var(--ink);
+}
+textarea::placeholder {
+  color: var(--dim);
+}
+.rec-text {
+  flex: 1;
+  font-size: 15px;
+  color: #ffb3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bar-btn {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--dim);
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.bar-btn:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--hover);
+}
+.bar-btn.on {
+  color: white;
+  background: rgba(255, 90, 100, 0.85);
+}
+.bar-btn.stop {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+/* ---------- Panel ---------- */
+.panel {
+  display: flex;
+  flex-direction: column;
+  border-radius: 24px;
+  padding: 10px;
+  max-height: 540px;
+  overflow: hidden;
+}
+.notice {
+  margin: 2px 4px 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(255, 90, 100, 0.14);
+  color: #ffc2c6;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* Rows: icon, label, shortcut on the right (home menu and settings). */
+.menu,
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 14px;
+  text-align: start;
+}
+.row.sel,
+.row:hover:not(:disabled) {
+  background: var(--hover);
+}
+.row-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  color: var(--ink);
+  opacity: 0.9;
+}
+.row-label {
+  flex: 1;
+  font-size: 16px;
+  font-weight: 400;
+}
+.keys {
+  font-size: 12.5px;
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 230px;
+}
+
+/* ---------- Conversation ---------- */
+.feed {
+  overflow-y: auto;
+  padding: 8px 14px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+.feed.log {
+  gap: 16px;
+}
+.feed::-webkit-scrollbar {
+  width: 6px;
+}
+.feed::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+}
+.empty {
+  padding: 12px 2px;
+}
+.q {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dim);
+  font-size: 13.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.q svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.a {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ops {
+  font-size: 12px;
+  color: var(--faint);
+}
+.ops div:last-child {
+  color: var(--dim);
+}
+.md {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.md > :first-child {
+  margin-top: 0;
+}
+.md > :last-child {
+  margin-bottom: 0;
+}
+.md p {
+  margin: 0 0 8px;
+}
+.md strong {
+  font-weight: 600;
+}
+.md a {
+  color: #8cc8ff;
+}
+.md code {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+.md pre {
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 10px 12px;
+  overflow-x: auto;
+}
+.md pre code {
+  background: none;
+  padding: 0;
+}
+.md ul,
+.md ol {
+  padding-inline-start: 20px;
+  margin: 0 0 8px;
+}
+.md table {
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.md th,
+.md td {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 3px 8px;
+}
+.caret {
+  display: inline-block;
+  width: 2px;
+  height: 16px;
+  margin-inline-start: 2px;
+  vertical-align: -3px;
+  background: var(--ink);
+  animation: pulse 0.8s steps(2) infinite;
+}
+.dots::after {
+  content: "• • •";
+  letter-spacing: 3px;
+  color: var(--dim);
+  animation: pulse 1s infinite;
+}
+.error {
+  font-size: 13px;
+  color: #ffb3b8;
+  white-space: pre-wrap;
+}
+
+/* Confirmation card for risky actions. */
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(255, 90, 100, 0.1);
+  border: 1px solid rgba(255, 90, 100, 0.35);
+}
+.confirm.approved,
+.confirm.refused {
+  opacity: 0.55;
+  background: var(--hover);
+  border-color: transparent;
+}
+.confirm-title {
+  font-weight: 600;
+}
+.confirm pre {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: 8px;
+  padding: 8px 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 120px;
+  overflow-y: auto;
+}
+.confirm-actions {
+  display: flex;
+  gap: 8px;
+}
+.confirm-actions button {
+  font-weight: 600;
+  border-radius: 10px;
+  padding: 6px 16px;
+}
+.approve {
+  background: #ff5a64;
+  color: white;
+}
+.approve:hover {
+  background: #ff6f78;
+}
+.refuse {
+  background: var(--hover);
+}
+.refuse:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.confirm-state {
+  font-size: 12px;
+  color: var(--dim);
+}
+
+/* ---------- Settings ---------- */
+.section {
+  padding: 10px 16px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--faint);
+}
+.settings .row {
+  min-height: 40px;
+}
+.settings .row-label {
+  font-size: 14.5px;
+}
+.pills,
+.knob {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 4px 16px;
+}
+.knob > span:first-child {
+  width: 56px;
+  color: var(--dim);
+}
+.knob-value {
+  width: 40px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+.pill {
+  font-size: 13px;
+  color: var(--dim);
+  background: var(--hover);
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+.pill:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.14);
+}
+.pill.active {
+  color: #1e1e21;
+  background: var(--ink);
+}
+.help {
+  padding: 10px 16px 2px;
+  font-size: 12px;
+  color: var(--faint);
+}
+.help b {
+  color: var(--dim);
+  font-weight: 600;
+}
+
+/* ---------- Footer ---------- */
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 6px 6px 0 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 12px;
+  color: var(--faint);
+}
+.foot-state {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.foot-btn {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--dim);
+}
+.foot-btn:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--hover);
+}
+.foot-btn svg {
+  width: 15px;
+  height: 15px;
+}
+.foot-btn.on {
+  color: var(--ink);
+  background: var(--hover);
+}
+.foot-btn.off {
+  color: #ff8a92;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* ---------- Settings → AI ---------- */
+.settings {
+  overflow-y: auto;
+  min-height: 0;
+}
+.settings::-webkit-scrollbar {
+  width: 6px;
+}
+.settings::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+}
+.setup-badge {
+  margin-inline-start: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 196, 66, 0.16);
+  color: #ffd36e;
+  font-weight: 500;
+}
+.ai-row {
+  padding: 0 6px 0 0;
+  gap: 4px;
+}
+.ai-pick {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 40px;
+  padding: 0 0 0 16px;
+  text-align: start;
+  min-width: 0;
+}
+.mini {
+  font-size: 12px;
+  color: var(--dim);
+  padding: 3px 8px;
+  border-radius: 8px;
+}
+.mini:hover:not(:disabled) {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.1);
+}
+.add-row .row-label {
+  color: #9fd0ff;
+}
+.ai-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 6px 6px;
+  padding: 10px 10px 12px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.ai-form .pills {
+  padding: 0 0 4px;
+}
+.field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.field > span {
+  width: 64px;
+  flex: none;
+  font-size: 12.5px;
+  color: var(--dim);
+}
+.field input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 7px 10px;
+  outline: none;
+}
+.field input:focus {
+  border-color: rgba(255, 255, 255, 0.3);
+}
+.field input::placeholder {
+  color: var(--faint);
+}
+.hint {
+  font-size: 11.5px;
+  color: var(--faint);
+  padding-inline-start: 74px;
+}
+.form-status {
+  font-size: 12.5px;
+  padding: 2px 4px 0;
+  padding-inline-start: 74px;
+  overflow-wrap: anywhere;
+}
+.settings > .form-status {
+  padding: 4px 16px;
+}
+.form-status.ok {
+  color: #9be3b4;
+}
+.form-status.bad {
+  color: #ffb3b8;
+}
+.form-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 2px;
+}
+.form-actions .spacer {
+  flex: 1;
+}
+.pill.primary {
+  color: #1e1e21;
+  background: var(--ink);
+  font-weight: 600;
+}
+.pill.primary:hover:not(:disabled) {
+  background: #ffffff;
+  color: #1e1e21;
+}
+
+/* Settings → Tasks: one block per job (chat, listen, speak). */
+.task {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 16px 8px;
+}
+.task-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.task-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-pick select,
+.task-pick input {
+  min-width: 0;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 6px 8px;
+  outline: none;
+}
+.task-pick select {
+  flex: 0 0 42%;
+}
+.task-pick select option {
+  background: #2a2a2e;
+}
+.task-pick input {
+  flex: 1;
+}
+.task-pick select:focus,
+.task-pick input:focus {
+  border-color: rgba(255, 255, 255, 0.3);
+}
+.task .form-status {
+  padding-inline-start: 0;
+}
+.settings > .hint {
+  padding-inline-start: 16px;
+}
+
+/* Settings → Assistant: name, personality, language. */
+.assistant {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 16px 8px;
+}
+.assistant .pills {
+  padding: 0;
+}
+.assistant .sub {
+  font-size: 12.5px;
+  color: var(--dim);
+  padding-top: 4px;
+}
+.assistant .note {
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 7px 10px;
+  outline: none;
+  resize: none;
+}
+.assistant .note:focus {
+  border-color: rgba(255, 255, 255, 0.3);
+}
+.assistant .note::placeholder {
+  color: var(--faint);
+}
+.assistant .hint,
+.assistant .form-status {
+  padding-inline-start: 0;
+}
+
+/* Settings → Memory: one line per thing the assistant remembers. */
+.section .count {
+  font-weight: 400;
+  color: var(--faint);
+  margin-inline-start: 4px;
+}
+.memory-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.memory-text {
+  flex: 1;
+  min-width: 0;
+}
+.memory-meta {
+  font-size: 11.5px;
+  color: var(--faint);
+}
+.pill.danger {
+  background: rgba(255, 90, 90, 0.18);
+  border-color: rgba(255, 90, 90, 0.45);
+}
+
+/* Home: reminders that are due, above the menu. */
+.reminder {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 8px 6px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(240, 190, 80, 0.12);
+  border: 1px solid rgba(240, 190, 80, 0.35);
+  font-size: 13px;
+}
+.reminder-text {
+  flex: 1;
+  min-width: 0;
+}

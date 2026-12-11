@@ -1,0 +1,345 @@
+# Hudly: guide for AI agents and contributors
+
+Read this first. It explains the idea, the decisions already made, how everything works, and how to test. It is written for coding agents (Claude Code, Codex, ...) and human contributors alike. `README.md` is the user guide.
+
+## 1. The idea
+
+**Hudly** is an open-source, JARVIS-style AI desktop assistant for Windows, built for developers. It lives behind a hotkey, talks and listens, acts on the PC (apps, browser, files, PowerShell), knows the user's code projects and what they worked on (git, Claude Code and Codex sessions), and remembers things between chats.
+
+Principles:
+
+- **Bring your own AI.** No built-in provider and no account: the user connects any OpenAI-compatible API (OpenAI, Gemini, Claude, OpenRouter, Groq, Ollama, a self-hosted gateway) in Settings → AI. Keys are encrypted on the PC.
+- **Local first.** Settings, keys, memory, chat history and the project registry stay in `%APPDATA%/Hudly`. Only the conversation goes to the AI the user picked.
+- **Ask before anything risky.** PowerShell, sending, deleting, paying, closing windows: the user confirms. Passwords are never typed or stored by the assistant.
+- **Text and voice.** Chat must work well on its own; voice is optional. When voice is on, every reply is spoken and text and audio start together.
+- **Several languages.** English, French, Arabic (RTL) and Moroccan Darija, for the UI and for answers.
+- **Simple look.** A Spotlight-style glass launcher (search bar + list). Original art only.
+- **No catchphrases or emoji sign-offs** in the assistant's replies, whatever the personality.
+
+## 2. Architecture
+
+```
+┌─────────────── Tauri 2 window (Rust) ───────────────┐
+│ src-tauri/src/lib.rs                                │
+│  - frameless, transparent, always-on-top, 520x640   │
+│  - hides on blur, tray icon, close = hide           │
+│  - global hotkeys: Alt+Space toggle,                │
+│    hold Alt+Shift+Space = push-to-talk ("voice"     │
+│    event start/stop to the UI)                      │
+│  - spawns the core: `node core/src/index.ts` with   │
+│    env HUDLY_TOKEN (random per launch) and       │
+│    HUDLY_PORT; command get_core gives both to UI │
+│                                                     │
+│   React 19 + Vite UI (src/)                         │
+└──────────────┬──────────────────────────────────────┘
+               │ WebSocket ws://127.0.0.1:4777?token=...
+               │ messages typed in shared/protocol.ts
+┌──────────────▼──────────────────────────────────────┐
+│ core/ (Node 24, runs .ts directly, no build step)   │
+│  index.ts     WS server, prompt, chat loop, voice   │
+│  providers/   openai-compatible.ts, claude-agent.ts │
+│  tools/       pc, projects, work, browser,      │
+│               desktop                           │
+│  work.ts      git + Claude Code / Codex reader  │
+│  memory.ts    long-term memory + reminders      │
+│  projects.ts  repo scan + matching                  │
+│  voice.ts     STT / TTS / text cleanup              │
+│  speaker.ts   streams TTS sentence by sentence      │
+│  config.ts    config + user settings, secrets       │
+│  keys.ts      DPAPI-encrypted key store             │
+│  providers-admin.ts  test/save/remove user AIs      │
+│  paths.ts     ROOT (shipped files), DATA_DIR       │
+└──────────────┬──────────────────────────────────────┘
+               ▼
+   AI providers (any OpenAI-compatible API: OpenAI, Gemini, Claude, Ollama...)
+```
+
+### Files
+
+| Path                                 | In git | What                                                                                                                                                                                           |
+| ------------------------------------ | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hudly.config.json`                  | yes    | Shipped defaults: assistant name, active provider, providers, voice, hotkeys. **Re-read on every message** (no restart needed, except for hotkeys and the port). **Never written by the app.** |
+| `%APPDATA%/Hudly/settings.json`      | -      | User layer over the defaults: `provider`, `fallbackProvider`, `providers` (AIs added in Settings → AI), `voice`. Written by `setActiveProvider`, `setVoiceSettings`, `saveUserProvider`.       |
+| `%APPDATA%/Hudly/keys.json`          | -      | Keys typed in Settings → AI, DPAPI-encrypted (CurrentUser). A provider points to its key with `keyId`.                                                                                         |
+| `%APPDATA%/Hudly/projects.json`      | -      | Project registry: what each repo is (name, remote, aliases, stack). Can be copied to another PC.                                                                                               |
+| `%APPDATA%/Hudly/profile.local.json` | -      | This PC: `profile` ("home" / "work"), `projectRoots`, `checkouts` (written automatically).                                                                                                     |
+| `core/.env`                          | **no** | Optional env keys for providers added by hand with `apiKeyEnv` (also `HUDLY_BROWSER`). Normal keys go through Settings → AI. Never print or commit them.                                       |
+| `.env.local`                         | **no** | Browser-only dev: `VITE_CORE_TOKEN`, `VITE_CORE_PORT`.                                                                                                                                         |
+| `%APPDATA%/Hudly/sessions/*.json`    | -      | Chat history per session (id prefixed `provider:`).                                                                                                                                            |
+| `shared/protocol.ts`                 | yes    | Every UI ↔ core message type. Change both sides together.                                                                                                                                      |
+
+### WebSocket protocol (`shared/protocol.ts`)
+
+- **UI → core:**
+  - `chat {id, text, sessionId, speak?}`
+  - `voice {id, audio(base64 WAV), sessionId, speak?}`
+  - `stop {id}`
+  - `confirm {callId, approved}`
+  - `setProvider {provider}`
+  - `setVoice {voice?, speed?, pitch?}`
+  - `say {id, text}` (voice test)
+  - `checkProvider {reqId, id?, baseUrl, apiKey?, model?}`, `saveProvider {reqId, id, label, baseUrl, apiKey?, model}`, `removeProvider {id}` (Settings → AI)
+- **core → UI:**
+  - `ready` (name, profile, providers with `label`/`custom`/`baseUrl`/`ready`, voice settings)
+  - `providerCheck {reqId, ok, message, models}`, `providerSaved {reqId, ok, message}`
+  - `start`
+  - `transcript` (what STT heard)
+  - `delta` (streamed text)
+  - `tool` (status line or tool name)
+  - `confirm` (asks the user to approve)
+  - `speech {seq, audio mp3 base64 | null, last}`
+  - `done {sessionId, model}`
+  - `error`
+
+### Chat flow (`core/src/index.ts` → `runChat`)
+
+1. A voice message goes to `speechToText` first, then a `transcript` is sent to the UI.
+2. Build the system prompt:
+   - personality
+   - Darija guide
+   - PC/tool rules
+   - list of known projects
+   - spoken-style rules when the input was voice
+3. Run the active provider and stream the events to the UI. Text also goes to the `Speaker` when the reply should be spoken.
+4. If the provider fails **before any text arrived**, switch to `fallbackProvider` and keep the same conversation.
+5. `await speaker.finish()`, which sends the end-of-voice marker.
+
+### Providers (`core/src/providers/`)
+
+- **`openai-compatible`** (openai npm SDK):
+  - Streaming and tool calling, up to 8 tool rounds.
+  - `model` plus `fallbackModels` are tried in order, one attempt each by default. On timeout or error it moves to the next model and tells the UI ("X busy, trying Y").
+  - A model that rejects tools is retried without tools.
+  - **Watchdog:** only real content or tool deltas count as progress, because keep-alive chunks don't.
+  - Keeps Gemini `extra_content` / thought signatures on tool calls.
+  - History is saved as user text plus the final assistant text only.
+- **`claude-agent`** (@anthropic-ai/claude-agent-sdk): read-only tools (WebSearch, WebFetch, Read, Glob, Grep), `permissionMode: "dontAsk"`, no budget. Unused for now (no token).
+- **No built-in providers:** `hudly.config.json` ships with none. Every AI is added in Settings → AI, in dev and in the installed app alike. A provider added in the UI has one model and no `fallbackModels`. New AIs get a unique id (`openai`, `openai-2`, or the name for Other), so they never overwrite each other.
+
+### Tools the assistant can call (openai-compatible only)
+
+- **`tools/pc.ts`** (all run hidden PowerShell with UTF-8 output):
+  - `list_apps`, `system_info`, `list_files`
+  - `read_file`: asks for confirmation on secret-like files (.env, keys, ...)
+  - `open`, `read_clipboard`, `write_clipboard`
+  - `run_powershell`: **always asks for confirmation.** The UI shows a confirmation card with Confirmer / Rfed, and the request times out after 5 minutes.
+- **`tools/projects.ts`:**
+  - `list_projects`, with the current git branch
+  - `open_project {project, env?: prod|dev, app: vscode|explorer|terminal}`
+  - `scan_projects`
+- **`tools/memory.ts`** + **`memory.ts`** (long-term memory):
+  - `remember {text, kind: about|preference|project|decision|reminder, project?, due?}`, `update_memory {id, text?, due?}`, `forget {id}`, `recall {query?}`. No confirmation: it only writes a line on this PC, and the user sees everything in Settings → Memory.
+  - Stored in `%APPDATA%/Hudly/memory.json` (write to .tmp, then rename). The same text again updates the old item instead of adding a copy.
+  - `memoryBlock` in index.ts puts the newest 60 items (reminders always) with their [id] in every prompt, plus a "DUE NOW" line, and the rules: save when asked ("fakkarni", "3qel", "retiens"...) and, unasked, lasting facts only; fix with update_memory; forget on request or when a reminder is done.
+  - **Secrets:** `SECRET` refuses key-like values _and_ any mention of passwords/keys. An earlier version saved "Password for the server" as a note, and the model then told the user the password was stored. The refusal text tells the model to say it plainly.
+  - **Time:** the prompt has the local date-time (`nowLine`). `parseLocal` drops any Z/offset the model adds, so "10:00" is the user's wall clock (models often send `10:00Z`, which would be off by the time zone). A date alone means 09:00.
+  - **UI:** `getMemory` on every `ready`, then `memory {items}` after each change (`onMemoryChange` → broadcast). `forgetMemory {id}`, `forgetAllMemory` (the button asks for a second click). Due reminders show on home with Done; a newly due one calls `showWindow()` and `say` (when VOX is on), once per id (localStorage `hudly.reminded`). Checked every minute.
+- **`tools/work.ts`** + **`work.ts`** (what the user worked on):
+  - `work_activity {period: today|yesterday|last_7_days|last_30_days, project?}`: per project, the user's own commits (all branches, matched on that repo's `git config user.email`/`user.name`), uncommitted files (only when one of them changed inside the period, so old leftovers are not "today"), and their Claude Code / Codex requests.
+  - `project_context {project}`: AGENTS.md / CLAUDE.md (or README), recent commits from everyone, branch and uncommitted files of each copy, and the last Claude Code / Codex sessions there. Read-only; the prompt says a question about a project is answered, never opened.
+  - **Claude Code:** `~/.claude/projects/*/*.jsonl` (tens of MB each, so streamed line by line and only `"type":"user"` / `custom-title` lines parsed). Real prompts only: meta, sidechain, tool results, `<...>` wrappers, "[Request interrupted", compaction summaries are skipped.
+  - **Codex:** `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl.zst`, zstd (Node 24 `zlib.zstdDecompress`). `session_meta` gives cwd, `response_item` user messages the prompts, `task_complete.last_agent_message` the last answer, `session_index.jsonl` the titles.
+  - Files are skipped by mtime before reading. A session is put in a project by its cwd (deepest checkout that contains it). Yesterday on this PC took ~4 s.
+  - **Privacy:** agent history is **opt-in** (Settings → Work, `settings.json` `work.agentSessions`, protocol `setWork`, `ready.work`), because sessions can hold client code and secrets. Git is always on. Only the summary text goes to the model.
+- **`tools/browser.ts`** (browser control, playwright-core):
+  - Drives a real, visible Chromium browser: Chrome, Edge or Brave, the first one found. `HUDLY_BROWSER` in `core/.env` can set the path.
+  - Has its own profile in `%APPDATA%/Hudly/browser`, so logins persist without touching the user's own browser profile.
+  - The model sees no pixels. Each page is returned as text (max 3500 chars) plus up to 120 numbered elements (`[12] button "Sign in"`), tagged in the page with `data-hudly-id`.
+  - Tools: `browser_open {url|domain|search words → Google, new_tab?}`, `browser_read`, `browser_click {id}`, `browser_type {id, text, submit?}`, `browser_press {key}`, `browser_back`, `browser_tabs {switch_to?}`.
+  - **Safety:**
+    - Clicks whose label looks risky (buy/pay/send/delete/post/confirm/sign up..., in English and French) ask for confirmation.
+    - Pressing Enter in a textarea or contenteditable box (it would send a message) asks first.
+    - Password fields are refused: the user types those.
+    - A refusal returns "NOT CLICKED/NOT SENT…", so the model tells the truth.
+  - `MAX_ROUNDS` in openai-compatible.ts is 20, because browsing takes many steps.
+- **`tools/desktop.ts`** + **`desktop/desktop.ts`** + **`desktop/desktop.ps1`** (control of any Windows app):
+  - One long-running hidden PowerShell process runs `desktop.ps1`, so the helper compiles once (~1–2 s) and element numbers survive between calls.
+    - Protocol: one line per request, `<id> <base64 PowerShell code>`; the answer is `<id> <base64 output>`.
+    - A call that hangs past 30 s kills and restarts the helper.
+  - `desktop.ps1` holds a C# class `[Hudly]` that uses the **native COM UI Automation** (CUIAutomation, through hand-declared `[ComImport]` interfaces; unused vtable slots are placeholders).
+    - The .NET `System.Windows.Automation` wrapper was tried and dropped: it shows Notepad's edit box as an empty "Pane".
+    - The C# must stay C# 5, because Windows PowerShell's Add-Type uses the old compiler: no `$""`, no `?.`, no `out var`.
+    - Don't name methods `Type`: it clashes with System.Type.
+  - Methods: `ListWindows`, `Read(window)`, `FocusWindow`, `Click(n, right, double)`, `TypeText(n, text, clear, submit)`, `Keys(sendKeys)`, `Describe(n)`.
+  - **Focusing a window:** AttachThreadInput to the foreground thread, then SetForegroundWindow. The old Alt-tap trick opened app menus and ate the first typed letter.
+  - **Clicking:** a real mouse click at the element center (DPI-aware). It falls back to Invoke/Toggle/Select/Expand patterns when the element has no position or is under the assistant's own window.
+  - **Typing:**
+    - It sets the value through ValuePattern when possible: old text + new text, with `\r\n` line breaks. This is deterministic, whereas Ctrl+End plus SendKeys sometimes typed at the start.
+    - Otherwise it uses SendKeys.
+    - It adds at the end by default (`clear=false`).
+  - Tools: `desktop_windows`, `desktop_read {window?}`, `desktop_focus`, `desktop_click {id, right?, double?}`, `desktop_type {id?, text, clear?, submit?}`, `desktop_keys {keys}`. Keys use names like "ctrl+s enter", which `toSendKeys` converts.
+  - **Safety:**
+    - Risky click labels (delete, send, pay, uninstall, discard, "don't save"...) ask first.
+    - The Alt+F4 and Delete keys ask first.
+    - `submit` (Enter) asks first.
+    - Password fields are refused.
+  - The prompt tells the assistant to reuse an already-open window instead of opening a new copy.
+
+### Projects (`core/src/projects.ts`)
+
+- **Scan:** at startup, looks for `.git` up to 4 levels deep under `projectRoots`.
+- **Match:** a repo is matched to `projects.json` by its **normalized git remote**, so the same repo is recognized on both PCs whatever its path. New repos are added automatically.
+- **Tagging:**
+  - `env` (prod/dev) is guessed from PROD/DEV in the path.
+  - `kind` (backend/web/mobile/desktop) is guessed from the stack: Laravel, Flutter, Next, etc.
+  - Aliases come from the folder name, the repo name, and the parent folder.
+- **Fuzzy matching** (`findProjects`): scores whole words, with a kind bonus only for words that don't already match the name. This stops a short word like "app" from matching every project with "app" in its name.
+- When both prod and dev copies exist, the assistant asks which one to open.
+
+### Voice (`core/src/voice.ts`, `core/src/speaker.ts`, `src/voice.ts`, `src/audio.ts`)
+
+- **Speech to text:**
+  - Recording: `Recorder` turns the mic into 16 kHz mono WAV.
+  - STT call: the core sends it to `/audio/transcriptions` (model `auto`). On a 404 it falls back to a chat model that accepts `input_audio`.
+  - Most Whisper models are weak at Darija.
+- **Text to speech:**
+  - `/audio/speech` returns MP3.
+  - Most TTS voices **can't read Arabic script.** The Speaker skips Arabic-script answers and shows a hint instead.
+- **Speaker (streaming):**
+  - Cuts finished sentences while the text streams, outside code fences. The first piece is short (20 chars) and later pieces are ~90 chars.
+  - Runs TTS on the pieces in parallel and sends them to the UI in order.
+  - Reads at most 700 characters, then says "L baqi kteb lik f l'écran."
+  - Always ends with a `speech {audio: null, last: true}` marker.
+  - `speakable()` strips code, tables and emoji, and maps 3/7/9 to letters inside words.
+- **UI player:** `SpeechPlayer` keeps a Web Audio queue. Pitch is applied through `playbackRate` (the gateway has no pitch control). An analyser drives the status light level (`--lvl`). Audio is unlocked on the first click or key press (autoplay policy).
+- **Sync:** the UI holds the message text until `player.onStart`, the last speech message, an error, or 7 s, so text and voice appear together. Measured: first text ~0.9 s, first audio ~2.5 s.
+- **Settings:** `voice` in the config holds `ttsVoice`, `voices`, `ttsSpeed` (0.75–1.5) and `pitch` (0.85–1.3). The Settings view edits them through `setVoice`, which writes `%APPDATA%/Hudly/settings.json` (per PC, not the repo config).
+- Which provider/model listens and speaks is chosen in Settings → Tasks (below).
+
+### UI (`src/`)
+
+- **`App.tsx`**, a Spotlight-style launcher:
+  - **Search bar** (pill-shaped glass): a status light on the left, the "Ask the assistant…" input, and a mic button that becomes Stop while the assistant is busy or speaking. The bar is the drag region.
+  - **Panel** below it, with four views:
+    - home: menu rows (Projects, Applications, System, Clipboard send a ready question; History, Settings). My day (Ctrl+5) asks what the user worked on today. Ctrl+1–5, arrow keys + Enter on an empty input.
+    - chat: only the last exchange.
+    - log (Ctrl+L): the whole session.
+    - settings (Ctrl+,): providers, voice pills, Pitch/Speed ±, Test.
+  - Panel footer: status hint or model, the voice on/mute toggle, and (outside home) History, Settings, New.
+  - Messages are rendered with react-markdown and remark-gfm. Confirmation cards show Confirmer / Rfed.
+  - The window height follows the content (ResizeObserver → `setWindowHeight`, max 640), so the empty space never blocks clicks on the desktop.
+  - Chat is saved in localStorage under `hudly.chat.v2`; VOX under `hudly.vox`.
+- **Status light colors:** standby green, thinking/working blue, speaking gold, listening/alert red, offline gray. It grows with the voice level (`--lvl`).
+- **`App.css`:** graphite frosted glass (`.glass`). Real desktop blur is not possible on a transparent Tauri window on Windows, so the glass is mostly opaque.
+- **`core.ts`:** gets the core info (Tauri `get_core` or the Vite env), handles window show/hide/resize and the `voice` hotkey event, and connects to the core with auto-reconnect.
+
+### Settings → AI and keys (stage 3, `src/AiSettings.tsx`, `core/src/providers-admin.ts`, `core/src/keys.ts`)
+
+- The customer brings their own key. Presets (all OpenAI-compatible endpoints): OpenAI, Gemini (`generativelanguage.googleapis.com/v1beta/openai`), Claude (`api.anthropic.com/v1`), OpenRouter, Groq, Ollama (no key), Other.
+- Flow: pick preset → paste key → **Load models** (`checkProvider` lists `/models`) → pick model → **Test & save** (`checkProvider` with the model sends one tiny chat, then `saveProvider`). Saving also makes it the active AI.
+- The key goes UI → core once and never comes back. `keys.ts` encrypts it with DPAPI through PowerShell (**passed on stdin, never on the command line**). `apiKeyFor` looks at env (`apiKeyEnv`) first, then the key store (`keyId`).
+- User AIs get `custom: true` (Edit / ✕ in the list). An id that clashes with a shipped default gets `-mine` appended.
+- **First run:** if the active provider is not `ready`, the UI forces the Settings view with a "Connect an AI to start" badge and the form already open (no Cancel).
+
+### Settings → Tasks (`src/TaskSettings.tsx`)
+
+- the assistant has three jobs, and each can use **any connected provider and model**: **Chat** (thinks and uses tools), **Listen** (voice → text, `/audio/transcriptions`), **Speak** (text → voice, `/audio/speech`). Example: chat on Claude, listen with Groq Whisper, speak with OpenAI.
+- Stored in `settings.json` as `tasks: {chat?, listen?, speak?}`; protocol `setTask {task, choice}`; `ready.tasks` shows the resolved choices.
+  - `chat` = `{provider, model}`: sets the active provider and overrides its model (the default's `fallbackModels` are dropped when the model differs). Picking a provider in the AI list clears it.
+  - `listen` = `{provider, model}` or `"off"` (mic button disabled). `speak` = `{provider, model}`, `"windows"` or `"off"`.
+  - With no choice, both come from `voice.provider` / `sttModel` / `ttsModel` (dev config), else listen off and speak Windows (product config). A removed provider falls back the same way.
+- **Windows voice** (`voice.ts` → `windowsSpeech`): System.Speech run inside the long-lived desktop helper, returns WAV (the UI decodes WAV and MP3 alike). ~1.5 s for the first sentence, ~0.1 s after. Free and offline, but reads Darija badly.
+- Voice names: the shipped voice provider's `voices` list, else OpenAI's names.
+
+### Installer (`pnpm installer`)
+
+- `tauri build --config src-tauri/tauri.installer.json`: NSIS only, current-user install (no admin, writable folder). The extra config is separate so `tauri dev` does not need the runtime folder.
+- `beforeBuildCommand` runs `scripts/build-core.mjs`, which fills `src-tauri/runtime/` (gitignored), shipped as a resource next to the exe:
+  - `node.exe` (copied from the Node running the build), `hudly.config.json`,
+  - `core/index.mjs`: esbuild bundle of the core, with a `createRequire` banner for CommonJS deps,
+  - `core/desktop.ps1` (found through `import.meta.dirname`), `core/node_modules/playwright-core` (kept external: it reads its own files).
+  - The Claude Agent SDK is **not shipped**: `runProvider` imports `claude-agent.ts` lazily and the build marks it external, so picking that provider gives a clear error instead of a crash.
+- `hudly.config.json` is already the clean product config (no providers, no user name), so the installer copies it as is.
+- `lib.rs`: `root()` is the repo in debug builds and `<exe dir>/runtime` in release. Release spawns `runtime/node.exe runtime/core/index.mjs` with `HUDLY_ROOT`.
+- `projects.json` and `profile.local.json` live in `%APPDATA%/Hudly` in dev and installed builds alike. `core/.env` is not shipped.
+
+### Settings → Assistant (`src/AssistantSettings.tsx`)
+
+- Name of the assistant, the user's name, "About you" (one line), personality, extra wishes, and answer language. Stored in `settings.json` as `persona` and spread over the config in `loadConfig`; protocol `setPersona {persona: Partial<Persona>}`; `ready.persona` has the current values. `setPersona` trims and caps the text (name 30, about 200, wishes 600 chars).
+- Personality presets (`shared/protocol.ts` `PERSONALITIES`, prompt text in `CHARACTERS` in index.ts): `crew` Energetic, `jarvis` Butler, `funny` Funny, `direct` Direct. The no-catchphrase / no-emoji rule applies to all of them. The user's wishes are added as their own line.
+- Languages (`LANGUAGES`): `auto` (old behaviour: `DARIJA_GUIDE`, answer in the user's language and script), `en`, `fr`, `ar` (Modern Standard Arabic, Arabic script), `darija` (always Darija, Latin letters unless the user writes Arabic script). `spokenStyle(lang)` only forces Latin letters for auto and darija.
+- Pills save at once; the text fields wait for Save so a half-typed name never reaches a prompt. The search bar placeholder follows the name.
+- Known limit: some open models drop Arabic-script words into long Darija answers even with the "never mix scripts" rule; Gemini does better at Darija. `ar` answers are shown, but most TTS voices skip Arabic script.
+
+### App language (`src/i18n.ts`)
+
+- The UI's own language, separate from the answer language: `UI_LANGS` = en, fr, ar, darija. `STRINGS[lang]` holds every UI string; `en` is the reference and `type Strings = typeof en`, so a missing key in another language is a type error.
+- Picked with the "App language" pills at the top of Settings (shown during setup too). Saved in localStorage `hudly.uilang`; the first run follows the browser language (fr/ar), else English.
+- Components read strings with `useT()` (React context `I18n`, provided in App.tsx). Callbacks made once (WebSocket, recorder) use `tRef`.
+- Arabic sets `dir="rtl"` on the launcher. The CSS uses logical properties (`padding-inline`, `margin-inline-start`, `text-align: start`), so keep using them. Keyboard hints get `dir="ltr"`. Darija strings are in Latin letters.
+- Not translated yet: text that comes from the core (errors, tool status lines, provider check messages) is still English.
+
+### Prompt (`core/src/index.ts`)
+
+- **`personalityBlock`:** the chosen character from `CHARACTERS` (default `crew`: cheerful, energetic, loyal crewmate) plus the user's wishes. **No catchphrases, no "Yosh!", no emoji at all.**
+- **`languageBlock`:** `DARIJA_GUIDE` for `auto`, a one-line rule for en/fr/ar, Darija rules plus `DARIJA_WORDS` for `darija`.
+- **`DARIJA_GUIDE`:** script rules (answer in the user's script, Latin letters by default), common Darija words, examples, and an instruction not to drift into fus7a.
+- **`spokenStyle(lang)`:** added for voice input. Short, no lists or code; Latin letters for auto/darija.
+
+## 3. Run and test
+
+```powershell
+pnpm install; pnpm --dir core install
+pnpm.cmd app      # full app (Tauri + core + UI). Use pnpm.cmd if PowerShell blocks pnpm.ps1
+```
+
+- If `cargo` is not found, add Rust to the PATH first: `$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"`.
+- From Git Bash, the equivalent is `export PATH="$USERPROFILE/.cargo/bin:$PATH" && pnpm app`.
+- The first run compiles Rust, which takes a few minutes.
+
+**Testing without the Tauri window** (what agents should do). Use other ports so you don't clash with the running app (4777/1420):
+
+```bash
+# core
+HUDLY_TOKEN=dev-local-token HUDLY_PORT=4799 node core/src/index.ts
+# UI in a browser
+VITE_CORE_PORT=4799 pnpm exec vite --port 1430 --strictPort --bypass-lock
+```
+
+- Open http://localhost:1430 at 520x640. `.env.local` must have `VITE_CORE_TOKEN=dev-local-token`.
+- You can also talk to the core directly with a small Node WebSocket script that sends `chat` messages.
+- **Kill old test cores before testing.** A leftover core on the same port gave a false result once.
+- **All checks:** `pnpm check` runs the type checks (UI and core), ESLint, Prettier and the Vitest tests. CI (`.github/workflows/ci.yml`) runs the same, plus `cargo clippy`.
+- **Tests** live in `core/test/` (`pnpm test`). `core/test/setup.ts` points `APPDATA` at a temp folder, so tests never touch real data.
+- **Format:** `pnpm format` (Prettier, 120 columns). Rust: `cargo fmt` in `src-tauri`.
+- **Bundled core test:** `node scripts/build-core.mjs`, then run `src-tauri/runtime/node.exe src-tauri/runtime/core/index.mjs` with `HUDLY_ROOT=<that runtime folder>`, a scratch `APPDATA`, and the test token/port. That is exactly what the installed app runs.
+
+## 4. Gotchas and conventions
+
+- **Node strip-types:**
+  - The core runs `.ts` with Node's native type stripping (`erasableSyntaxOnly`).
+  - **No constructor parameter properties, no enums, no namespaces.**
+  - Imports use `.ts` extensions.
+- The UI's TS lib target has no `Array.prototype.at()`, so use index access.
+- On Windows PowerShell 5, `Set-Content -Encoding utf8` writes a BOM, and an earlier `echo` wrote UTF-16 into README. Write files with the Edit/Write tools or Node, not PowerShell redirection.
+- Vite has a lock when a second dev server runs, so use `--bypass-lock`.
+- Background `pnpm app` tasks show "failed" when the process is killed. That is normal.
+- **Security:**
+  - Keys typed in Settings are DPAPI-encrypted in `keys.json`; dev-only env keys stay in `core/.env`. Never print or commit them.
+  - `run_powershell` must always confirm.
+  - The WS server listens on 127.0.0.1 only and requires a token.
+- **Code style:** small focused modules, comments that explain _why_, short user-facing strings, and every UI string in `src/i18n.ts` for all four languages.
+- **Commits:** [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary` in lowercase, e.g. `feat(mcp): add MCP client`, `fix(memory): read reminder times as local`. One feature per branch and pull request.
+
+## 5. Status and roadmap
+
+Done: launcher window, hotkeys and tray; streaming chat with switchable providers and fallbacks; push-to-talk and streamed voice; PC, browser and desktop-app control with confirmations; project awareness across PCs; work awareness (git, Claude Code, Codex); memory and reminders; Settings for AI keys, tasks, assistant persona, work and memory; four UI languages; Windows installer; lint, tests and CI.
+
+Next, in priority order:
+
+1. **Permissions and audit log:** Allow / Ask / Deny per tool, and a log of every action taken on the PC.
+2. **Instant launcher:** local results (projects, apps, commands, memory) as you type, without the AI.
+3. **Chat history:** list and search past sessions.
+4. **Usage per reply:** tokens and, when known, cost.
+5. **Provider health:** backup models in Settings, and a reachability check (a stopped Ollama should not show as ready).
+6. **MCP client:** use any MCP server (GitHub, Jira, Slack, databases...).
+7. **Agent orchestrator:** hand a coding task to Claude Code or Codex in the right project, show progress and the diff.
+8. **Screen vision:** screenshot plus a vision model ("what is this error?").
+9. **Selected-text actions:** explain, fix, translate or reply to text selected in any app.
+10. **Code search:** ripgrep over the user's projects, read-only.
+11. **Voice:** local wake word, barge-in, local Whisper.
+12. **Proactive:** morning brief and notifications (failed CI, PRs waiting, reminders).
+13. **Smarter memory:** semantic search, memory per project, encrypted sync between PCs.
+14. **Release:** code signing, auto-update, macOS and Linux adapters.
+
+Also open: translate the messages that come from the core (errors, tool status lines), which are still English.
