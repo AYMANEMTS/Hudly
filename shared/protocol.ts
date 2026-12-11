@@ -36,7 +36,20 @@ export type ClientMessage =
   | { type: "setPermission"; group: ToolGroup; level: PermissionLevel }
   /** Settings → Permissions: the activity log (answered with "audit"), or clear it. */
   | { type: "getAudit" }
-  | { type: "clearAudit" };
+  | { type: "clearAudit" }
+  /** Launcher: local results for what the user is typing (answered with "searchResults"). */
+  | { type: "search"; reqId: number; query: string }
+  /** Launcher: open a result. Projects open in VS Code unless `app` says otherwise. */
+  | { type: "launch"; kind: "project" | "app"; id: string; app?: "vscode" | "explorer" | "terminal" };
+
+/** A local launcher result. */
+export interface SearchResult {
+  kind: "project" | "app";
+  /** project: "<project id>#<checkout index>"; app: the Start menu app id. */
+  id: string;
+  title: string;
+  subtitle: string;
+}
 
 /**
  * Tools come in groups the user can allow, make ask every time, or turn off.
@@ -185,4 +198,6 @@ export type ServerMessage =
   /** Everything the assistant remembers; sent on getMemory and after every change. */
   | { type: "memory"; items: MemoryItem[] }
   /** The activity log, newest first; sent on getAudit and clearAudit. */
-  | { type: "audit"; entries: AuditEntry[] };
+  | { type: "audit"; entries: AuditEntry[] }
+  /** Answer to search; reqId lets the UI drop answers to older keystrokes. */
+  | { type: "searchResults"; reqId: number; results: SearchResult[] };

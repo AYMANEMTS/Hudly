@@ -14,7 +14,8 @@ async function branchOf(path: string): Promise<string> {
   }
 }
 
-async function launch(
+/** Opens a folder in VS Code (default), File Explorer or a terminal. */
+export async function launch(
   app: string,
   path: string,
   signal: AbortSignal,

@@ -228,6 +228,42 @@ textarea::placeholder {
   max-width: 230px;
 }
 
+/* Launcher results: rows are divs (they hold buttons), smaller than the home menu. */
+.launcher-results .row {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  cursor: pointer;
+}
+.launcher-results .row-label {
+  min-width: 0;
+  font-size: 14.5px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.row-sub {
+  display: block;
+  font-size: 11.5px;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.row-actions {
+  display: flex;
+  gap: 6px;
+  opacity: 0;
+}
+.row.sel .row-actions,
+.row:hover .row-actions {
+  opacity: 1;
+}
+.row-actions .mini {
+  width: auto;
+  padding: 2px 8px;
+  font-size: 11.5px;
+}
+
 /* ---------- Conversation ---------- */
 .feed {
   overflow-y: auto;

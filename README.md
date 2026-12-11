@@ -8,7 +8,7 @@ Everything else stays on your machine.
 
 ## What it does
 
-- **Lives behind a hotkey.** Alt+Space opens a Spotlight-style launcher from any app. Hold Alt+Shift+Space to talk.
+- **Lives behind a hotkey.** Alt+Space opens a Spotlight-style launcher from any app. Type a few letters to open a project, an app or a command instantly, or ask the AI. Hold Alt+Shift+Space to talk.
 - **Talks and listens.** Answers are spoken sentence by sentence while the text streams. Voice is optional: chat works on its own.
 - **Knows your work.** "What did I do today?", "make my standup", "where am I on the shop API?" Hudly reads your own git commits across all your repos and, if you allow it, your Claude Code and Codex sessions.
 - **Knows your projects.** Finds every git repo on the PC, recognises the same repo on another PC by its remote, and opens it in VS Code, Explorer or a terminal.

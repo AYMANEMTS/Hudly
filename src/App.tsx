@@ -1,7 +1,9 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { AuditEntry, ClientMessage, MemoryItem, ServerMessage } from "../shared/protocol";
+import type { AuditEntry, ClientMessage, MemoryItem, SearchResult, ServerMessage } from "../shared/protocol";
+import { matchScore } from "../shared/match";
+import { Launcher, type LauncherRow } from "./Launcher";
 import { AiSettings, type AskCore } from "./AiSettings";
 import { TaskSettings } from "./TaskSettings";
 import { AssistantSettings } from "./AssistantSettings";
@@ -168,6 +170,10 @@ export default function App() {
   const [memory, setMemory] = useState<MemoryItem[]>([]);
   // Activity log: loaded only when the user asks for it in Settings.
   const [audit, setAudit] = useState<AuditEntry[] | null>(null);
+  // Launcher: local results for what is typed, and which row Enter runs.
+  const [results, setResults] = useState<SearchResult[]>([]);
+  const [launchSel, setLaunchSel] = useState(0);
+  const searchSeq = useRef(0);
   // Re-checks once a minute which reminders are due.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -322,6 +328,10 @@ export default function App() {
           break;
         case "audit":
           setAudit(msg.entries);
+          break;
+        case "searchResults":
+          // Answers to older keystrokes arrive late: keep only the newest.
+          if (msg.reqId === searchSeq.current) setResults(msg.results);
           break;
         case "providerCheck":
         case "providerSaved":
@@ -524,6 +534,50 @@ export default function App() {
   const setupNeeded = info !== null && !info.providers.find((p) => p.id === info.provider)?.ready;
   const view = showSettings || setupNeeded ? "settings" : showLog ? "log" : messages.length ? "chat" : "home";
 
+  // --- launcher -------------------------------------------------------------
+  const query = input.trim();
+  const launcherOn = query !== "" && (view === "home" || view === "chat") && !busy;
+  useEffect(() => {
+    setLaunchSel(0);
+    const seq = ++searchSeq.current;
+    if (!launcherOn) return setResults([]);
+    // A short pause so fast typing sends one search, not one per letter.
+    const timer = setTimeout(() => sendCore({ type: "search", reqId: seq, query }), 60);
+    return () => clearTimeout(timer);
+  }, [query, launcherOn, sendCore]);
+
+  const commands = [
+    ...menu.map((m) => ({ label: m.label, icon: m.icon, run: m.run })),
+    { label: t.newChatCmd, icon: <HistoryIcon />, run: newChat },
+    { label: vox ? t.muteVoice : t.unmuteVoice, icon: <SpeakerIcon on={!vox} />, run: toggleVox },
+  ];
+  const matchedCommands = launcherOn
+    ? commands
+        .map((cmd) => ({ cmd, score: matchScore(query, cmd.label) }))
+        .filter((x) => x.score >= 40)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 3)
+        .map(({ cmd }): LauncherRow => ({ type: "command", ...cmd }))
+    : [];
+  const launcherRows: LauncherRow[] = launcherOn
+    ? [
+        { type: "ask", text: query },
+        ...matchedCommands,
+        ...results.map((result): LauncherRow => ({ type: "result", result })),
+      ]
+    : [];
+  // Only "Ask" in the list: nothing local matched, so keep the normal view.
+  const showLauncher = launcherRows.length > 1;
+
+  const runRow = (row: LauncherRow, app?: "explorer" | "terminal") => {
+    if (row.type === "ask") return send(row.text);
+    setInput("");
+    if (row.type === "command") return row.run();
+    const r = row.result;
+    sendCore({ type: "launch", kind: r.kind, id: r.id, ...(app ? { app } : {}) });
+    hideWindow(); // like Spotlight: the app opens, the launcher gets out of the way
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
@@ -623,9 +677,14 @@ export default function App() {
               placeholder={t.askPlaceholder(name)}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
+                if (showLauncher && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
                   e.preventDefault();
-                  if (input.trim()) send(input);
+                  const n = launcherRows.length;
+                  setLaunchSel((s) => (s + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+                } else if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  if (showLauncher) runRow(launcherRows[Math.min(launchSel, launcherRows.length - 1)]);
+                  else if (input.trim()) send(input);
                   else if (view === "home") menu[selected].run();
                 }
               }}
@@ -668,7 +727,17 @@ export default function App() {
               </div>
             ))}
 
-          {view === "home" && (
+          {showLauncher && (
+            <Launcher
+              rows={launcherRows}
+              selected={Math.min(launchSel, launcherRows.length - 1)}
+              name={name}
+              onHover={setLaunchSel}
+              onRun={runRow}
+            />
+          )}
+
+          {view === "home" && !showLauncher && (
             <div className="menu">
               {menu.map((item, i) => (
                 <button

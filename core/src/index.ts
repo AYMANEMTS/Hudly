@@ -19,6 +19,9 @@ import {
   userProviderIds,
 } from "./config.ts";
 import { clearAudit, listAudit, trimAudit } from "./audit.ts";
+import { appById, projectPath, refreshApps, searchLocal } from "./search.ts";
+import { launch } from "./tools/projects.ts";
+import { powershell } from "./tools/pc.ts";
 import { loadKeys } from "./keys.ts";
 import { checkProvider, removeProvider, saveProvider } from "./providers-admin.ts";
 import { projectsForPrompt, scanProjects } from "./projects.ts";
@@ -373,6 +376,8 @@ async function runChat(
 // Every change (a tool in a chat, or Settings) reaches all open windows.
 onMemoryChange((items) => broadcast({ type: "memory", items }));
 trimAudit();
+// The app list takes ~1.5 s to read: do it now, so the first search is instant.
+void refreshApps();
 
 const wss = new WebSocketServer({ host: "127.0.0.1", port, maxPayload: 32 * 1024 * 1024 });
 
@@ -447,6 +452,31 @@ wss.on("connection", (ws, req) => {
         broadcast(readyMessage());
       } catch (err) {
         send(ws, { type: "error", id: null, message: err instanceof Error ? err.message : String(err) });
+      }
+    } else if (msg.type === "search") {
+      send(ws, { type: "searchResults", reqId: msg.reqId, results: searchLocal(msg.query) });
+    } else if (msg.type === "launch") {
+      // The user picked this result themselves: no permission check, but only ids we know are opened.
+      const fail = (message: string) => send(ws, { type: "error", id: null, message });
+      const signal = AbortSignal.timeout(20_000);
+      if (msg.kind === "project") {
+        const path = projectPath(msg.id);
+        if (!path) fail("That project is not on this PC any more.");
+        else
+          void launch(msg.app ?? "vscode", path, signal).then((r) => {
+            if (r.code !== 0) fail(`Could not open it: ${r.output}`);
+          });
+      } else {
+        const app = appById(msg.id);
+        if (!app) fail("That app was not found.");
+        else
+          void powershell(
+            `Start-Process -FilePath explorer.exe -ArgumentList 'shell:AppsFolder\\${app.id.replace(/'/g, "''")}'`,
+            signal,
+            20_000,
+          ).then((r) => {
+            if (r.code !== 0) fail(`Could not open ${app.name}: ${r.output}`);
+          });
       }
     } else if (msg.type === "getAudit") {
       send(ws, { type: "audit", entries: listAudit() });

@@ -182,6 +182,14 @@ Principles:
   - Every call that reaches a tool is logged to `%APPDATA%/Hudly/audit.jsonl` (`logAction`): time, tool, group, a 160-char argument summary, and the outcome (done / refused / denied / error). A refusal inside the tool counts, through a wrapped `ctx.confirm`. Trimmed to 2000 lines at start. Protocol `getAudit` / `clearAudit` → `audit {entries}`.
   - A new tool must be added to `GROUP_OF` in `permissions.ts`, or it is always allowed.
 
+### Instant launcher (`core/src/search.ts`, `shared/match.ts`, `src/Launcher.tsx`)
+
+- While the user types (home or chat view, not while busy), the UI sends `search {reqId, query}` after 60 ms; the core answers `searchResults` from memory in a few ms. The UI keeps only the newest `reqId`.
+- Rows: "Ask <name>" first (Enter still asks the AI), then up to 3 matching commands (the home menu, New chat, voice on/off, matched in the UI), then projects (one row per checkout) and installed apps. The list only shows when something local matched.
+- `matchScore` (shared): whole name 100 > prefix 80 > word start 60 > all words 55 > inside 40 > initials 30 ("vsc" → Visual Studio Code). Case, accents and `_ - .` are ignored. Projects get +1 so they win ties with apps.
+- Apps come from `Get-StartApps` (~1.5 s), read at start and cached for 10 minutes; uninstallers and help links are dropped.
+- `launch {kind, id, app?}`: a project opens in VS Code (Folder / Terminal buttons on the row), an app through `shell:AppsFolder\<AppID>`. The core only opens ids it knows (`projectPath`, `appById`), never a path sent by the UI. This is the user's own action, so there is no permission check or audit entry. The window hides after a launch.
+
 ### Projects (`core/src/projects.ts`)
 
 - **Scan:** at startup, looks for `.git` up to 4 levels deep under `projectRoots`.
