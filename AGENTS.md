@@ -116,7 +116,7 @@ Principles:
   - Keeps Gemini `extra_content` / thought signatures on tool calls.
   - History is saved as user text plus the final assistant text only.
 - **`claude-agent`** (@anthropic-ai/claude-agent-sdk): read-only tools (WebSearch, WebFetch, Read, Glob, Grep), `permissionMode: "dontAsk"`, no budget. Unused for now (no token).
-- **No built-in providers:** `hudly.config.json` ships with none. Every AI is added in Settings → AI, in dev and in the installed app alike. A provider added in the UI has one model and no `fallbackModels`. New AIs get a unique id (`openai`, `openai-2`, or the name for Other), so they never overwrite each other.
+- **No built-in providers:** `hudly.config.json` ships with none. Every AI is added in Settings → AI, in dev and in the installed app alike. A provider added in the UI has its model plus up to 3 backup models (`fallbackModels`, set in its Edit form). New AIs get a unique id (`openai`, `openai-2`, or the name for Other), so they never overwrite each other.
 
 ### Tools the assistant can call (openai-compatible only)
 
@@ -206,6 +206,14 @@ Principles:
 - `recordUsage` adds it to `%APPDATA%/Hudly/usage.json` per local day and `provider/model` (90 days kept). Only counts and prices, never chat text.
 - Cost: the provider's own figure first, else the price the user typed in Settings → Usage (USD per 1M input/output tokens, `setPrice`), else unknown ("—"). A price applies to replies from then on; old totals are not recomputed.
 - Protocol: `getUsage` / `setPrice {key, price|null}` / `clearUsage` → `usage {report}` with today, 7-day and 30-day totals per model.
+
+### Provider health and backups (`core/src/health.ts`, `src/AiSettings.tsx`)
+
+- `checkHealth` → `health {results}`: one GET `/models` per provider in parallel (6 s). Any HTTP answer = `ok` (some servers have no /models), 401/403 = `key`, no answer = `down` with a reason ("Not running (connection refused)" for a stopped Ollama), `nokey` = key missing (not called). Settings → AI shows a dot per AI (green/amber/red, tooltip with the reason or the ms).
+- The UI checks once at start (a down or refused active AI shows a notice right away) and each time Settings opens.
+- In a chat, a connection error (not a timeout) is fatal for that provider, because every model on that server would fail the same way; the message names the AI and its address. The backup AI then takes over.
+- **Backup models:** `saveProvider.fallbackModels`, cleaned by `cleanBackups` (max 3, distinct, never the main model). A model picked in Settings → Tasks keeps the provider's backups (minus itself).
+- **Backup AI:** `setFallbackProvider {id|null}` writes `settings.json` `fallbackProvider`; `ready.fallbackProvider`. Only openai-compatible AIs, since they share the history files and the chat carries over.
 
 ### Projects (`core/src/projects.ts`)
 

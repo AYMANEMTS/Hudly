@@ -11,6 +11,7 @@ import {
   type ProviderConfig,
   providerReady,
   setActiveProvider,
+  setFallbackProvider,
   setPersona,
   setPermission,
   setWork,
@@ -22,6 +23,7 @@ import { clearAudit, listAudit, trimAudit } from "./audit.ts";
 import { appById, projectPath, refreshApps, searchLocal } from "./search.ts";
 import { deleteSession, listSessions, loadSession } from "./sessions.ts";
 import { clearUsage, recordUsage, setPrice, usageReport } from "./usage.ts";
+import { checkHealth } from "./health.ts";
 import { launch } from "./tools/projects.ts";
 import { powershell } from "./tools/pc.ts";
 import { loadKeys } from "./keys.ts";
@@ -194,12 +196,14 @@ function readyMessage(): ServerMessage {
     ready: providerReady(p),
     custom: mine.has(id),
     baseUrl: p.type === "openai-compatible" ? p.baseUrl : undefined,
+    fallbackModels: p.type === "openai-compatible" ? (p.fallbackModels ?? []) : [],
   }));
   return {
     type: "ready",
     assistantName: config.assistantName,
     profile,
     provider: config.provider,
+    fallbackProvider: config.fallbackProvider ?? null,
     providers,
     voiceHotkey: config.voice?.hotkey ?? null,
     persona: personaOf(config),
@@ -379,7 +383,11 @@ async function runChat(
         providerReady(backup);
       if (!canSwitch) throw err;
       console.warn(`[core] ${providerId} failed, using ${config.fallbackProvider}:`, err.message.split("\n")[0]);
-      send(ws, { type: "tool", id, name: `${providerId} down, switching to ${config.fallbackProvider}` });
+      send(ws, {
+        type: "tool",
+        id,
+        name: `${provider.label ?? providerId} failed, switching to ${backup.label ?? config.fallbackProvider}`,
+      });
       await relay(runProvider(backup, request));
     }
 
@@ -474,6 +482,15 @@ wss.on("connection", (ws, req) => {
       }
     } else if (msg.type === "search") {
       send(ws, { type: "searchResults", reqId: msg.reqId, results: searchLocal(msg.query) });
+    } else if (msg.type === "checkHealth") {
+      void checkHealth().then((results) => send(ws, { type: "health", results }));
+    } else if (msg.type === "setFallbackProvider") {
+      try {
+        setFallbackProvider(msg.id);
+        broadcast(readyMessage());
+      } catch (err) {
+        send(ws, { type: "error", id: null, message: errorText(err, false) });
+      }
     } else if (msg.type === "getUsage") {
       send(ws, { type: "usage", report: usageReport() });
     } else if (msg.type === "setPrice") {

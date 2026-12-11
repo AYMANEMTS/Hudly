@@ -842,6 +842,27 @@ textarea::placeholder {
 .perm-row .pills {
   flex-wrap: nowrap;
 }
+.health-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 10px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+}
+.health-dot.ok {
+  background: #4ade80;
+}
+.health-dot.key,
+.health-dot.nokey {
+  background: #fbbf24;
+}
+.health-dot.down {
+  background: #f87171;
+}
+.pills.backups .pill {
+  font-size: 12px;
+}
 .usage-line {
   margin-top: 4px;
   font-size: 11px;

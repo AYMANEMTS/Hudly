@@ -20,7 +20,21 @@ export type ClientMessage =
    */
   | { type: "checkProvider"; reqId: string; id?: string; baseUrl: string; apiKey?: string; model?: string }
   /** Settings: add or update one of the user's AI providers and make it the active one. No apiKey = keep the saved key. */
-  | { type: "saveProvider"; reqId: string; id: string; label: string; baseUrl: string; apiKey?: string; model: string }
+  | {
+      type: "saveProvider";
+      reqId: string;
+      id: string;
+      label: string;
+      baseUrl: string;
+      apiKey?: string;
+      model: string;
+      /** Tried in order when the main model fails (up to 3). */
+      fallbackModels?: string[];
+    }
+  /** Can each AI be reached right now? Answered with "health". */
+  | { type: "checkHealth" }
+  /** The AI to switch to when the active one fails before answering; null = none. */
+  | { type: "setFallbackProvider"; id: string | null }
   | { type: "removeProvider"; id: string }
   /** Settings → Tasks: which provider and model does a job. Listen can be "off"; speak can be "windows" or "off". */
   | { type: "setTask"; task: "chat" | "listen" | "speak"; choice: TaskChoice | "off" | "windows" }
@@ -217,6 +231,16 @@ export interface ProviderInfo {
   /** Added by the user in Settings: can be edited and removed. */
   custom: boolean;
   baseUrl?: string;
+  /** Backup models of this AI, tried in order when the main one fails. */
+  fallbackModels: string[];
+}
+
+/** ok: answered; key: key refused; down: no answer; nokey: key missing; unknown: not checked (not OpenAI-compatible). */
+export interface ProviderHealth {
+  state: "ok" | "key" | "down" | "nokey" | "unknown";
+  /** Round trip in ms when it answered. */
+  ms?: number;
+  message?: string;
 }
 
 export type ServerMessage =
@@ -225,6 +249,8 @@ export type ServerMessage =
       assistantName: string;
       profile: string;
       provider: string;
+      /** Backup AI when the active one fails before answering. */
+      fallbackProvider: string | null;
       providers: ProviderInfo[];
       voiceHotkey: string | null;
       tasks: Tasks;
@@ -242,6 +268,7 @@ export type ServerMessage =
   | { type: "confirm"; id: string; callId: string; title: string; detail: string }
   | { type: "done"; id: string; sessionId: string; model: string; usage?: ReplyUsage }
   | { type: "usage"; report: UsageReport }
+  | { type: "health"; results: Record<string, ProviderHealth> }
   /** Part of the spoken answer: MP3 or WAV (base64), played in `seq` order. `audio: null` = nothing to play (end marker or skipped). */
   | { type: "speech"; id: string; seq: number; audio: string | null; last: boolean }
   | { type: "error"; id: string | null; message: string }

@@ -2,8 +2,8 @@
 // (OpenAI, Gemini, Claude, OpenRouter, Groq, a local Ollama, or any OpenAI-compatible server).
 // The key goes to the core, which tests it and stores it encrypted; it never comes back to the UI.
 
-import { useState } from "react";
-import type { ClientMessage, ProviderInfo, ServerMessage } from "../shared/protocol";
+import { useEffect, useState } from "react";
+import type { ClientMessage, ProviderHealth, ProviderInfo, ServerMessage } from "../shared/protocol";
 import { type Strings, useT } from "./i18n";
 
 type Check = Extract<ServerMessage, { type: "providerCheck" }>;
@@ -70,6 +70,8 @@ interface Form {
   hint: (t: Strings) => string;
   key: string;
   model: string;
+  /** Backup models, tried in order when the main one fails. */
+  backups: string[];
 }
 
 const newId = () => crypto.randomUUID();
@@ -100,24 +102,38 @@ function fromPreset(p: Preset): Form {
     hint: p.hint,
     key: "",
     model: "",
+    backups: [],
   };
 }
 
 export function AiSettings(props: {
   providers: ProviderInfo[];
   active: string;
+  /** Backup AI, used when the active one fails before answering. */
+  fallback: string | null;
+  health: Record<string, ProviderHealth>;
   busy: boolean;
   /** First run: nothing works yet, so open the form right away. */
   setupNeeded: boolean;
   ask: AskCore;
   send: (msg: ClientMessage) => void;
 }) {
-  const { providers, active, busy, setupNeeded, ask, send } = props;
+  const { providers, active, fallback, health, busy, setupNeeded, ask, send } = props;
   const t = useT();
   const [form, setForm] = useState<Form | null>(() => (setupNeeded ? fromPreset(PRESETS[0]) : null));
   const [models, setModels] = useState<string[]>([]);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [working, setWorking] = useState(false);
+  const [backupInput, setBackupInput] = useState("");
+  // Checked each time Settings opens: a local server (Ollama) may have been stopped since.
+  useEffect(() => send({ type: "checkHealth" }), [send, providers.length]);
+  const addBackup = () => {
+    const m = backupInput.trim();
+    if (!form || !m || m === form.model || form.backups.includes(m) || form.backups.length >= 3) return;
+    setForm({ ...form, backups: [...form.backups, m] });
+    setBackupInput("");
+  };
+  const backupChoices = providers.filter((p) => p.id !== active && p.type === "openai-compatible" && p.ready);
 
   const open = (f: Form) => {
     setForm(f);
@@ -135,6 +151,7 @@ export function AiSettings(props: {
       hint: (tt) => tt.editHint,
       key: "",
       model: p.model,
+      backups: p.fallbackModels,
     });
 
   const loadModels = async () => {
@@ -186,6 +203,7 @@ export function AiSettings(props: {
       baseUrl: form.url,
       apiKey: form.key || undefined,
       model: form.model,
+      fallbackModels: form.backups,
     });
     setWorking(false);
     setStatus({ ok: saved.ok, text: saved.message });
@@ -205,6 +223,7 @@ export function AiSettings(props: {
             onClick={() => p.id !== active && send({ type: "setProvider", provider: p.id })}
             title={p.ready ? t.useThisAi : t.keyMissing}
           >
+            <HealthDot health={health[p.id]} />
             <span className="row-label">{p.label}</span>
             <span className="keys">{p.ready ? p.model : t.noKey}</span>
           </button>
@@ -226,6 +245,33 @@ export function AiSettings(props: {
           )}
         </div>
       ))}
+      {!form && !setupNeeded && backupChoices.length > 0 && (
+        <div className="assistant">
+          <div className="perm-row">
+            <div className="perm-text">
+              {t.backupAi}
+              <div className="memory-meta">{t.backupAiHint}</div>
+            </div>
+          </div>
+          <div className="pills">
+            <button
+              className={`pill ${fallback === null || fallback === active ? "active" : ""}`}
+              onClick={() => send({ type: "setFallbackProvider", id: null })}
+            >
+              {t.none}
+            </button>
+            {backupChoices.map((p) => (
+              <button
+                key={p.id}
+                className={`pill ${fallback === p.id ? "active" : ""}`}
+                onClick={() => send({ type: "setFallbackProvider", id: p.id })}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {!form && (
         <button className="row add-row" onClick={() => open(fromPreset(PRESETS[0]))}>
           <span className="row-label">{t.connectAi}</span>
@@ -295,6 +341,40 @@ export function AiSettings(props: {
               ))}
             </datalist>
           </label>
+          <label className="field">
+            <span>{t.backups}</span>
+            <input
+              value={backupInput}
+              list="ai-models"
+              onChange={(e) => setBackupInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addBackup();
+                }
+              }}
+              placeholder={form.backups.length >= 3 ? t.backupsFull : t.backupsPlaceholder}
+              disabled={form.backups.length >= 3}
+              spellCheck={false}
+            />
+            <button className="mini" onClick={addBackup} disabled={!backupInput.trim()}>
+              {t.add}
+            </button>
+          </label>
+          {form.backups.length > 0 && (
+            <div className="pills backups">
+              {form.backups.map((m, i) => (
+                <button
+                  key={m}
+                  className="pill"
+                  title={t.remove}
+                  onClick={() => setForm({ ...form, backups: form.backups.filter((b) => b !== m) })}
+                >
+                  {i + 1}. {m} ✕
+                </button>
+              ))}
+            </div>
+          )}
           <div className="hint">
             {form.hint(t)}. {t.encrypted}
           </div>
@@ -324,4 +404,17 @@ export function AiSettings(props: {
       )}
     </>
   );
+}
+
+/** Green: answered (with its speed); amber: key refused or missing; red: can't be reached. */
+function HealthDot({ health }: { health?: ProviderHealth }) {
+  const t = useT();
+  if (!health || health.state === "unknown") return <span className="health-dot" />;
+  const title =
+    health.state === "ok"
+      ? t.health.ok(health.ms ?? 0)
+      : health.state === "nokey"
+        ? t.noKey
+        : `${t.health[health.state]}${health.message ? `: ${health.message}` : ""}`;
+  return <span className={`health-dot ${health.state}`} title={title} aria-label={title} />;
 }

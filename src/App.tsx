@@ -5,6 +5,7 @@ import type {
   AuditEntry,
   ClientMessage,
   MemoryItem,
+  ProviderHealth,
   ReplyUsage,
   SearchResult,
   ServerMessage,
@@ -189,6 +190,9 @@ export default function App() {
   // Activity log: loaded only when the user asks for it in Settings.
   const [audit, setAudit] = useState<AuditEntry[] | null>(null);
   const [usage, setUsage] = useState<UsageReport | null>(null);
+  // Can each AI be reached? Checked once at start (to warn early) and whenever Settings opens.
+  const [health, setHealth] = useState<Record<string, ProviderHealth>>({});
+  const startupCheck = useRef(true);
   // Launcher: local results for what is typed, and which row Enter runs.
   const [results, setResults] = useState<SearchResult[]>([]);
   const [launchSel, setLaunchSel] = useState(0);
@@ -220,11 +224,17 @@ export default function App() {
   const feedRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // Latest values for callbacks registered once (voice hotkey).
-  const live = useRef({ sessionId, busy: false, vox, provider: "" });
+  const live = useRef({ sessionId, busy: false, vox, provider: "", providerLabel: "" });
 
   const busy = messages.find((m) => m.streaming);
   const name = info?.assistantName ?? "Hudly";
-  live.current = { sessionId, busy: busy !== undefined, vox, provider: info?.provider ?? "" };
+  live.current = {
+    sessionId,
+    busy: busy !== undefined,
+    vox,
+    provider: info?.provider ?? "",
+    providerLabel: info?.providers.find((p) => p.id === info.provider)?.label ?? "",
+  };
 
   const toggleVox = () => {
     if (vox) player.current.stop();
@@ -301,6 +311,7 @@ export default function App() {
       switch (msg.type) {
         case "ready":
           setInfo(msg);
+          if (startupCheck.current) core.current?.send({ type: "checkHealth" });
           // Connected (or settings changed): make sure the memory list is current.
           core.current?.send({ type: "getMemory" });
           player.current.pitch = msg.voice?.pitch ?? 1;
@@ -354,6 +365,17 @@ export default function App() {
         case "audit":
           setAudit(msg.entries);
           break;
+        case "health": {
+          setHealth(msg.results);
+          // At start only: say it now rather than after the first question times out.
+          if (!startupCheck.current) break;
+          startupCheck.current = false;
+          const active = live.current.provider;
+          const h = msg.results[active];
+          if (h && (h.state === "down" || h.state === "key"))
+            setNotice(tRef.current.aiDown(live.current.providerLabel || active, h.message ?? ""));
+          break;
+        }
         case "usage":
           setUsage(msg.report);
           break;
@@ -893,6 +915,8 @@ export default function App() {
               <AiSettings
                 providers={info.providers}
                 active={info.provider}
+                fallback={info.fallbackProvider}
+                health={health}
                 busy={!!busy}
                 setupNeeded={setupNeeded}
                 ask={ask}

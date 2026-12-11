@@ -13,6 +13,7 @@ import { MEMORY_TOOLS } from "../tools/memory.ts";
 import { auditDetail, logAction } from "../audit.ts";
 import { groupOf, permissionOf } from "../permissions.ts";
 import { SESSIONS_DIR } from "../sessions.ts";
+import { unreachableReason } from "../health.ts";
 import type { ReplyUsage } from "../../../shared/protocol.ts";
 
 const ALL_TOOLS: Tool[] = [
@@ -61,8 +62,20 @@ function plan(p: OpenAICompatibleProvider, models = [p.model, ...(p.fallbackMode
   return models.flatMap((m) => Array.from({ length: attempts }, () => m));
 }
 
-function describe(err: unknown): { message: string; fatal: boolean } {
+/**
+ * What went wrong, and whether trying the next model could help. A refused key or a server
+ * that can't be reached at all fails the same way for every model, so those are fatal here
+ * (the backup AI, if any, takes over in index.ts).
+ */
+export function describe(err: unknown, p: Pick<OpenAICompatibleProvider, "baseUrl" | "label">) {
   const message = err instanceof Error ? err.message : String(err);
+  if (err instanceof OpenAI.APIConnectionError && !(err instanceof OpenAI.APIConnectionTimeoutError)) {
+    const why = unreachableReason(err.cause ?? err, false);
+    return {
+      message: `Can't reach ${p.label ?? "the AI"} at ${p.baseUrl}: ${why} Is the server running?`,
+      fatal: true,
+    };
+  }
   const status = err instanceof OpenAI.APIError ? err.status : undefined;
   return { message, fatal: status === 401 };
 }
@@ -192,7 +205,7 @@ async function* streamTurn(
       if (signal.aborted) throw err;
       const { message, fatal } = attempt.signal.aborted
         ? { message: "No answer in time.", fatal: false }
-        : describe(err);
+        : describe(err, p);
       // Half an answer already shown, or a bad key: trying again would not help.
       if (text || fatal) throw new ProviderError(friendlyError(message));
       if (askUsage && /stream_options|include_usage/i.test(message)) {

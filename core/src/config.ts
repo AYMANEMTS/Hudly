@@ -169,10 +169,14 @@ export function loadConfig(): AppConfig {
   if (chat && chatProvider) {
     config.provider = chat.provider;
     if (chat.model && chat.model !== chatProvider.model) {
-      // The default's fallback models belong to the default model, so drop them.
+      // The backups stay backups; the model picked in Tasks is never its own backup.
       config.providers[chat.provider] =
         chatProvider.type === "openai-compatible"
-          ? { ...chatProvider, model: chat.model, fallbackModels: [] }
+          ? {
+              ...chatProvider,
+              model: chat.model,
+              fallbackModels: (chatProvider.fallbackModels ?? []).filter((m) => m !== chat.model),
+            }
           : { ...chatProvider, model: chat.model };
     }
   }
@@ -185,6 +189,14 @@ export function loadConfig(): AppConfig {
   if (!config.providers[config.provider]) config.provider = Object.keys(config.providers)[0] ?? config.provider;
   if (config.fallbackProvider && !config.providers[config.fallbackProvider]) config.fallbackProvider = undefined;
   return config;
+}
+
+/** Settings → AI: the AI to switch to when the active one fails before answering. */
+export function setFallbackProvider(id: string | null): AppConfig {
+  if (id !== null && loadConfig().providers[id]?.type !== "openai-compatible")
+    throw new Error("Only an OpenAI-compatible AI can be the backup.");
+  saveUserSettings({ ...loadUserSettings(), fallbackProvider: id ?? undefined });
+  return loadConfig();
 }
 
 export function setActiveProvider(id: string): AppConfig {

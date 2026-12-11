@@ -57,16 +57,16 @@ The first run compiles the Rust side, which takes a few minutes. Hudly then open
 
 ## Settings
 
-| Section         | What you set                                                                                         |
-| --------------- | ---------------------------------------------------------------------------------------------------- |
-| **AI**          | The AIs you connected. Keys are encrypted with Windows DPAPI: only your Windows account reads them   |
-| **Tasks**       | Which AI and model chats, listens (speech to text) and speaks (text to speech, or the Windows voice) |
-| **Assistant**   | Its name, your name, one line about you, personality, extra wishes, and the answer language          |
-| **Voice**       | Voice, speed and pitch                                                                               |
-| **Work**        | Whether Hudly may read your Claude Code and Codex history (off by default; git is always used)       |
-| **Memory**      | Everything Hudly remembers, with a delete button for each item                                       |
-| **Permissions** | Allow, ask or block each kind of action, and the log of every action taken                           |
-| **Usage**       | Tokens per model for today, 7 and 30 days, and the cost when the AI reports it or you set the price  |
+| Section         | What you set                                                                                                                                                    |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **AI**          | The AIs you connected, whether each can be reached, backup models, and a backup AI. Keys are encrypted with Windows DPAPI: only your Windows account reads them |
+| **Tasks**       | Which AI and model chats, listens (speech to text) and speaks (text to speech, or the Windows voice)                                                            |
+| **Assistant**   | Its name, your name, one line about you, personality, extra wishes, and the answer language                                                                     |
+| **Voice**       | Voice, speed and pitch                                                                                                                                          |
+| **Work**        | Whether Hudly may read your Claude Code and Codex history (off by default; git is always used)                                                                  |
+| **Memory**      | Everything Hudly remembers, with a delete button for each item                                                                                                  |
+| **Permissions** | Allow, ask or block each kind of action, and the log of every action taken                                                                                      |
+| **Usage**       | Tokens per model for today, 7 and 30 days, and the cost when the AI reports it or you set the price                                                             |
 
 ## Your data
 

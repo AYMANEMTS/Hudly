@@ -104,6 +104,7 @@ export async function saveProvider(req: {
   baseUrl: string;
   apiKey?: string;
   model: string;
+  fallbackModels?: string[];
 }): Promise<string> {
   const id = safeId(req.id);
   const baseUrl = cleanUrl(req.baseUrl);
@@ -121,8 +122,24 @@ export async function saveProvider(req: {
     model,
     ...(hasKey ? { keyId: id } : {}),
   };
+  const backups = cleanBackups(model, req.fallbackModels);
+  if (backups.length) provider.fallbackModels = backups;
   saveUserProvider(id, provider);
   return id;
+}
+
+/** Up to 3 distinct backup models, never the main one. */
+export function cleanBackups(model: string, list: string[] | undefined): string[] {
+  const seen = new Set([model]);
+  const out: string[] = [];
+  for (const raw of list ?? []) {
+    const m = raw.trim();
+    if (!m || seen.has(m)) continue;
+    seen.add(m);
+    out.push(m);
+    if (out.length === 3) break;
+  }
+  return out;
 }
 
 export function removeProvider(id: string): void {
