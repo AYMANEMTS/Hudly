@@ -199,6 +199,14 @@ Principles:
 - Opening one (`openSession {id}` → `session {id, messages}`) shows the whole chat in the log view and continues it on the **active** AI (`<provider>:<id>`). The chat already on screen is shown as is, since it has more (tool lines, confirmations) than the file.
 - `deleteSession {id}` removes the file (two clicks in the UI). Ids are checked against `^[\w-]+$`, so a crafted id cannot reach another file.
 
+### Usage per reply (`core/src/usage.ts`, `src/UsageSettings.tsx`)
+
+- openai-compatible asks for `stream_options: {include_usage: true}`; the last chunk carries `prompt_tokens` / `completion_tokens` (and `cost` on OpenRouter). The rounds of one reply are summed (`addUsage`). A server that rejects `stream_options` is asked again without it and remembered for the session (`NO_USAGE`), so it just shows no counts.
+- `done.usage {input, output, cost?}` is shown under the answer ("1.2k → 210 tokens · $0.0004").
+- `recordUsage` adds it to `%APPDATA%/Hudly/usage.json` per local day and `provider/model` (90 days kept). Only counts and prices, never chat text.
+- Cost: the provider's own figure first, else the price the user typed in Settings → Usage (USD per 1M input/output tokens, `setPrice`), else unknown ("—"). A price applies to replies from then on; old totals are not recomputed.
+- Protocol: `getUsage` / `setPrice {key, price|null}` / `clearUsage` → `usage {report}` with today, 7-day and 30-day totals per model.
+
 ### Projects (`core/src/projects.ts`)
 
 - **Scan:** at startup, looks for `.git` up to 4 levels deep under `projectRoots`.

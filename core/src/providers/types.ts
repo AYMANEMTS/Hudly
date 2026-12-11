@@ -1,10 +1,11 @@
-import type { Permissions } from "../../../shared/protocol.ts";
+import type { Permissions, ReplyUsage } from "../../../shared/protocol.ts";
 
 export type ChatEvent =
   | { type: "text"; text: string }
   /** Status line. `ran` marks a PC tool that actually ran (so the turn must not be replayed elsewhere). */
   | { type: "tool"; name: string; ran?: boolean }
-  | { type: "done"; sessionId: string; model: string };
+  /** usage is missing when the provider did not report token counts. */
+  | { type: "done"; sessionId: string; model: string; usage?: ReplyUsage };
 
 export interface ChatRequest {
   text: string;

@@ -842,6 +842,30 @@ textarea::placeholder {
 .perm-row .pills {
   flex-wrap: nowrap;
 }
+.usage-line {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--faint);
+  text-align: end;
+}
+.usage-row {
+  align-items: center;
+  gap: 10px;
+}
+.usage-row.total .memory-text {
+  font-weight: 600;
+}
+.usage-cost {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+.price-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
 .outcome {
   display: inline-block;
   padding: 0 6px;

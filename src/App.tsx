@@ -5,10 +5,13 @@ import type {
   AuditEntry,
   ClientMessage,
   MemoryItem,
+  ReplyUsage,
   SearchResult,
   ServerMessage,
   SessionSummary,
+  UsageReport,
 } from "../shared/protocol";
+import { usageLine, UsageSettings } from "./UsageSettings";
 import { History } from "./History";
 import { matchScore } from "../shared/match";
 import { Launcher, type LauncherRow } from "./Launcher";
@@ -39,6 +42,8 @@ interface ChatMessage {
   voice?: boolean;
   error?: string;
   model?: string;
+  /** Tokens (and cost when known) of this answer, when the AI reported them. */
+  usage?: ReplyUsage;
   streaming?: boolean;
   /** VOX on: keep the text hidden until the voice starts, so both begin together. */
   hold?: boolean;
@@ -183,6 +188,7 @@ export default function App() {
   const [memory, setMemory] = useState<MemoryItem[]>([]);
   // Activity log: loaded only when the user asks for it in Settings.
   const [audit, setAudit] = useState<AuditEntry[] | null>(null);
+  const [usage, setUsage] = useState<UsageReport | null>(null);
   // Launcher: local results for what is typed, and which row Enter runs.
   const [results, setResults] = useState<SearchResult[]>([]);
   const [launchSel, setLaunchSel] = useState(0);
@@ -325,7 +331,13 @@ export default function App() {
           if (msg.last) setTimeout(() => !player.current.speaking && release(msg.id), 300);
           break;
         case "done":
-          patch(msg.id, (m) => ({ ...m, streaming: false, model: msg.model, confirms: settle(m.confirms) }));
+          patch(msg.id, (m) => ({
+            ...m,
+            streaming: false,
+            model: msg.model,
+            usage: msg.usage,
+            confirms: settle(m.confirms),
+          }));
           setChat((c) => ({ ...c, sessionId: msg.sessionId }));
           break;
         case "error":
@@ -341,6 +353,9 @@ export default function App() {
           break;
         case "audit":
           setAudit(msg.entries);
+          break;
+        case "usage":
+          setUsage(msg.report);
           break;
         case "sessions":
           if (msg.reqId === historySeq.current) setSessions(msg.items);
@@ -729,6 +744,11 @@ export default function App() {
             {m.streaming && <span className="caret" />}
           </div>
         )}
+        {m.usage && !m.streaming && !m.hold && (
+          <div className="usage-line" dir="ltr" title={m.model}>
+            {usageLine(m.usage, t.tokensWord)}
+          </div>
+        )}
         {m.error && <div className="error">{m.error}</div>}
       </div>
     );
@@ -900,6 +920,7 @@ export default function App() {
                   </div>
                   <MemorySettings items={memory} lang={uiLang} send={sendCore} />
                   <PermissionSettings permissions={info.permissions} audit={audit} lang={uiLang} send={sendCore} />
+                  <UsageSettings report={usage} send={sendCore} />
                 </>
               )}
               {info.voice && info.tasks.speak !== "off" && (

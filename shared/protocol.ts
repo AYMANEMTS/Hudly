@@ -41,10 +41,43 @@ export type ClientMessage =
   | { type: "search"; reqId: number; query: string }
   /** Chat history: list past chats (answered with "sessions"), open one ("session"), delete one. */
   | { type: "listSessions"; reqId: number; query?: string }
+  /** Settings → Usage: totals (answered with "usage"), a model's price, or forget the counts. */
+  | { type: "getUsage" }
+  | { type: "setPrice"; key: string; price: ModelPrice | null }
+  | { type: "clearUsage" }
   | { type: "openSession"; id: string }
   | { type: "deleteSession"; id: string }
   /** Launcher: open a result. Projects open in VS Code unless `app` says otherwise. */
   | { type: "launch"; kind: "project" | "app"; id: string; app?: "vscode" | "explorer" | "terminal" };
+
+/** Tokens of one reply (all tool rounds); cost in USD when it is known. */
+export interface ReplyUsage {
+  input: number;
+  output: number;
+  cost?: number;
+}
+
+/** USD per 1M tokens. */
+export interface ModelPrice {
+  input: number;
+  output: number;
+}
+
+export interface UsageTotals {
+  input: number;
+  output: number;
+  replies: number;
+  /** Only the replies whose cost was known. */
+  cost?: number;
+}
+
+/** Totals keyed by "provider/model". */
+export interface UsageReport {
+  today: Record<string, UsageTotals>;
+  week: Record<string, UsageTotals>;
+  month: Record<string, UsageTotals>;
+  prices: Record<string, ModelPrice>;
+}
 
 /** A past chat in the history list. `id` is the file id, without the provider prefix. */
 export interface SessionSummary {
@@ -207,7 +240,8 @@ export type ServerMessage =
   | { type: "tool"; id: string; name: string }
   /** The assistant wants to do something that needs the user's OK (e.g. run a PowerShell command). */
   | { type: "confirm"; id: string; callId: string; title: string; detail: string }
-  | { type: "done"; id: string; sessionId: string; model: string }
+  | { type: "done"; id: string; sessionId: string; model: string; usage?: ReplyUsage }
+  | { type: "usage"; report: UsageReport }
   /** Part of the spoken answer: MP3 or WAV (base64), played in `seq` order. `audio: null` = nothing to play (end marker or skipped). */
   | { type: "speech"; id: string; seq: number; audio: string | null; last: boolean }
   | { type: "error"; id: string | null; message: string }

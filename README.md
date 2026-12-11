@@ -57,14 +57,16 @@ The first run compiles the Rust side, which takes a few minutes. Hudly then open
 
 ## Settings
 
-| Section       | What you set                                                                                         |
-| ------------- | ---------------------------------------------------------------------------------------------------- |
-| **AI**        | The AIs you connected. Keys are encrypted with Windows DPAPI: only your Windows account reads them   |
-| **Tasks**     | Which AI and model chats, listens (speech to text) and speaks (text to speech, or the Windows voice) |
-| **Assistant** | Its name, your name, one line about you, personality, extra wishes, and the answer language          |
-| **Voice**     | Voice, speed and pitch                                                                               |
-| **Work**      | Whether Hudly may read your Claude Code and Codex history (off by default; git is always used)       |
-| **Memory**    | Everything Hudly remembers, with a delete button for each item                                       |
+| Section         | What you set                                                                                         |
+| --------------- | ---------------------------------------------------------------------------------------------------- |
+| **AI**          | The AIs you connected. Keys are encrypted with Windows DPAPI: only your Windows account reads them   |
+| **Tasks**       | Which AI and model chats, listens (speech to text) and speaks (text to speech, or the Windows voice) |
+| **Assistant**   | Its name, your name, one line about you, personality, extra wishes, and the answer language          |
+| **Voice**       | Voice, speed and pitch                                                                               |
+| **Work**        | Whether Hudly may read your Claude Code and Codex history (off by default; git is always used)       |
+| **Memory**      | Everything Hudly remembers, with a delete button for each item                                       |
+| **Permissions** | Allow, ask or block each kind of action, and the log of every action taken                           |
+| **Usage**       | Tokens per model for today, 7 and 30 days, and the cost when the AI reports it or you set the price  |
 
 ## Your data
 
@@ -76,6 +78,8 @@ Everything Hudly writes stays in `%APPDATA%\Hudly`:
 | `keys.json`          | API keys, encrypted with DPAPI                                                         |
 | `memory.json`        | What the assistant remembers                                                           |
 | `sessions/`          | Chat history                                                                           |
+| `audit.jsonl`        | Log of every action the assistant took or tried                                        |
+| `usage.json`         | Token counts per day and model, and the prices you set (no chat text)                  |
 | `projects.json`      | Your projects: name, git remote, aliases, stack. Copy it to another PC to keep aliases |
 | `profile.local.json` | This PC: `profile`, `projectRoots` (where to look for repos) and where each repo is    |
 | `browser/`           | The browser profile Hudly drives, so you stay logged in to sites                       |

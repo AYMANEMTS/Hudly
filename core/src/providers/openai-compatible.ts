@@ -13,6 +13,7 @@ import { MEMORY_TOOLS } from "../tools/memory.ts";
 import { auditDetail, logAction } from "../audit.ts";
 import { groupOf, permissionOf } from "../permissions.ts";
 import { SESSIONS_DIR } from "../sessions.ts";
+import type { ReplyUsage } from "../../../shared/protocol.ts";
 
 const ALL_TOOLS: Tool[] = [
   ...MEMORY_TOOLS,
@@ -83,6 +84,29 @@ interface Turn {
   text: string;
   calls: ToolCall[];
   model: string;
+  usage?: ReplyUsage;
+}
+
+/** Servers that refused stream_options: they are asked again without it (no token counts). */
+const NO_USAGE = new Set<string>();
+
+/** The usage chunk: OpenAI fields, plus the cost OpenRouter adds. */
+function readUsage(u: unknown): ReplyUsage | undefined {
+  if (!u || typeof u !== "object") return undefined;
+  const { prompt_tokens, completion_tokens, cost } = u as Record<string, unknown>;
+  if (typeof prompt_tokens !== "number" && typeof completion_tokens !== "number") return undefined;
+  return {
+    input: typeof prompt_tokens === "number" ? prompt_tokens : 0,
+    output: typeof completion_tokens === "number" ? completion_tokens : 0,
+    ...(typeof cost === "number" ? { cost } : {}),
+  };
+}
+
+/** Adds the usage of one round to the reply's. */
+export function addUsage(a: ReplyUsage | undefined, b: ReplyUsage | undefined): ReplyUsage | undefined {
+  if (!a || !b) return a ?? b;
+  const cost = a.cost !== undefined && b.cost !== undefined ? a.cost + b.cost : undefined;
+  return { input: a.input + b.input, output: a.output + b.output, ...(cost !== undefined ? { cost } : {}) };
 }
 
 /**
@@ -118,6 +142,8 @@ async function* streamTurn(
 
     let text = "";
     let usedModel = model;
+    let usage: ReplyUsage | undefined;
+    const askUsage = !NO_USAGE.has(p.baseUrl);
     const calls: ToolCall[] = [];
     // Watchdog: a stream that goes quiet for too long counts as a failure.
     const attempt = new AbortController();
@@ -131,11 +157,19 @@ async function* streamTurn(
 
     try {
       const stream = await api.chat.completions.create(
-        { model, messages, stream: true, ...(tools ? { tools: specs } : {}) },
+        {
+          model,
+          messages,
+          stream: true,
+          // Token counts arrive in one last chunk with no choices.
+          ...(askUsage ? { stream_options: { include_usage: true } } : {}),
+          ...(tools ? { tools: specs } : {}),
+        },
         { signal: attempt.signal },
       );
       for await (const chunk of stream) {
         if (chunk.model) usedModel = chunk.model;
+        if (chunk.usage) usage = readUsage(chunk.usage) ?? usage;
         const delta = chunk.choices[0]?.delta;
         if (delta?.content) {
           // Only real content counts as progress: some gateways send empty keep-alive chunks while queued.
@@ -161,6 +195,11 @@ async function* streamTurn(
         : describe(err);
       // Half an answer already shown, or a bad key: trying again would not help.
       if (text || fatal) throw new ProviderError(friendlyError(message));
+      if (askUsage && /stream_options|include_usage/i.test(message)) {
+        NO_USAGE.add(p.baseUrl);
+        queue.splice(i + 1, 0, { model, tools });
+        continue;
+      }
       if (tools && /tool|function/i.test(message)) queue.splice(i + 1, 0, { model, tools: false });
       failures.push(`${model}: ${message.slice(0, 160)}`);
       continue;
@@ -174,7 +213,7 @@ async function* streamTurn(
       failures.push(`${model}: empty answer`);
       continue;
     }
-    return { text, calls: realCalls, model: usedModel };
+    return { text, calls: realCalls, model: usedModel, usage };
   }
 
   throw new ProviderError(`No model answered.\n${[...new Set(failures)].map((f) => `- ${f}`).join("\n")}`);
@@ -212,10 +251,12 @@ export async function* chatOpenAICompatible(p: OpenAICompatibleProvider, req: Ch
   let models = plan(p);
   let reply = "";
   let usedModel = p.model;
+  let usage: ReplyUsage | undefined;
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const turn: Turn = yield* streamTurn(api, p, messages, models, specs, reply.length > 0, req.signal);
     usedModel = turn.model;
+    usage = addUsage(usage, turn.usage);
     if (turn.text) reply += (reply ? "\n\n" : "") + turn.text;
     if (turn.calls.length === 0) break;
     // Stick with the model that answered for the rest of this message.
@@ -275,5 +316,5 @@ export async function* chatOpenAICompatible(p: OpenAICompatibleProvider, req: Ch
 
   if (!reply.trim()) throw new ProviderError("The model used its tools but did not write an answer. 3awed sowl.");
   saveHistory(sessionId, [...history, { role: "user", content: req.text }, { role: "assistant", content: reply }]);
-  yield { type: "done", sessionId, model: usedModel };
+  yield { type: "done", sessionId, model: usedModel, ...(usage ? { usage } : {}) };
 }

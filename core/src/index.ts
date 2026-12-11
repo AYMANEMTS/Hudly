@@ -21,6 +21,7 @@ import {
 import { clearAudit, listAudit, trimAudit } from "./audit.ts";
 import { appById, projectPath, refreshApps, searchLocal } from "./search.ts";
 import { deleteSession, listSessions, loadSession } from "./sessions.ts";
+import { clearUsage, recordUsage, setPrice, usageReport } from "./usage.ts";
 import { launch } from "./tools/projects.ts";
 import { powershell } from "./tools/pc.ts";
 import { loadKeys } from "./keys.ts";
@@ -341,7 +342,24 @@ async function runChat(
           send(ws, { type: "tool", id, name: ev.name });
         }
         // Keep the active provider's prefix so the next message goes back to it.
-        else send(ws, { type: "done", id, sessionId: prefix + ev.sessionId, model: ev.model });
+        else {
+          // Counted per provider and model actually used; the cost is filled in when known.
+          let usage = ev.usage;
+          if (usage) {
+            try {
+              usage = recordUsage(providerId, ev.model, usage);
+            } catch {
+              /* a full disk must not lose the answer */
+            }
+          }
+          send(ws, {
+            type: "done",
+            id,
+            sessionId: prefix + ev.sessionId,
+            model: ev.model,
+            ...(usage ? { usage } : {}),
+          });
+        }
       }
     };
 
@@ -456,6 +474,18 @@ wss.on("connection", (ws, req) => {
       }
     } else if (msg.type === "search") {
       send(ws, { type: "searchResults", reqId: msg.reqId, results: searchLocal(msg.query) });
+    } else if (msg.type === "getUsage") {
+      send(ws, { type: "usage", report: usageReport() });
+    } else if (msg.type === "setPrice") {
+      try {
+        setPrice(msg.key, msg.price);
+      } catch (err) {
+        send(ws, { type: "error", id: null, message: errorText(err, false) });
+      }
+      send(ws, { type: "usage", report: usageReport() });
+    } else if (msg.type === "clearUsage") {
+      clearUsage();
+      send(ws, { type: "usage", report: usageReport() });
     } else if (msg.type === "listSessions") {
       send(ws, { type: "sessions", reqId: msg.reqId, items: listSessions(msg.query ?? "") });
     } else if (msg.type === "openSession") {
