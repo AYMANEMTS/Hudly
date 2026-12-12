@@ -12,10 +12,14 @@
 $ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = [Text.Encoding]::UTF8
 
-Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition @"
+Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @"
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -85,6 +89,7 @@ public static class Hudly {
   [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+  [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")] static extern uint GetWindowThreadProcessId2(IntPtr h, out uint pid);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
@@ -92,6 +97,13 @@ public static class Hudly {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
   [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int size);
+  [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int v, int size);
+  [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int max);
 
   const int Children = 2, Descendants = 4;
   const int P_Rect = 30001, P_Pid = 30002, P_Type = 30003, P_Name = 30005, P_Enabled = 30010, P_Password = 30019,
@@ -324,6 +336,92 @@ public static class Hudly {
     if (submit) SendKeys.SendWait("{ENTER}");
     Thread.Sleep(300);
     return submit ? "Typed and pressed Enter." : "Typed.";
+  }
+
+  // ---- seeing ----
+  // A picture of one window (default: the top window that is not Hudly) or of the whole screen
+  // under the mouse, shrunk to maxSide and saved as JPEG. Answer: "OK <what>" then the base64.
+  // Hudly's own window is excluded from captures by the app (SetWindowDisplayAffinity).
+  // The window the user sees on top, Hudly aside: walk the real z-order (UI Automation's list is
+  // not in that order) and skip hidden, cloaked (other desktops, Store app ghosts), tool and tiny windows.
+  static IntPtr TopWindow() {
+    for (IntPtr h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero; h = GetWindow(h, 2)) {
+      if (!IsWindowVisible(h) || IsIconic(h)) continue;
+      int cloaked;
+      if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) continue;
+      if ((GetWindowLong(h, -20) & 0x80) != 0) continue; // WS_EX_TOOLWINDOW
+      var title = new StringBuilder(300);
+      GetWindowText(h, title, 300);
+      string t = title.ToString();
+      if (t == "" || t == "Hudly" || t == "Program Manager") continue;
+      RECT r;
+      GetWindowRect(h, out r);
+      if (r.Right - r.Left < 120 || r.Bottom - r.Top < 80) continue;
+      return h;
+    }
+    return IntPtr.Zero;
+  }
+
+  public static string Capture(string which, int maxSide) {
+    Bitmap shot;
+    string what;
+    if (which == "screen") {
+      Rectangle s = Screen.FromPoint(Cursor.Position).Bounds;
+      shot = new Bitmap(s.Width, s.Height);
+      using (Graphics g = Graphics.FromImage(shot)) g.CopyFromScreen(s.Left, s.Top, 0, 0, s.Size);
+      what = "the whole screen";
+    } else {
+      IntPtr h;
+      if ((which ?? "").Trim() == "") {
+        h = TopWindow();
+        if (h == IntPtr.Zero) throw new Exception("No open window to look at.");
+      } else h = Resolve(which);
+      if (IsIconic(h)) throw new Exception("That window is minimized.");
+      RECT r;
+      GetWindowRect(h, out r);
+      int width = r.Right - r.Left, height = r.Bottom - r.Top;
+      if (width < 2 || height < 2) throw new Exception("That window has no size.");
+      Bitmap full = new Bitmap(width, height);
+      using (Graphics g = Graphics.FromImage(full)) {
+        IntPtr dc = g.GetHdc();
+        // PW_RENDERFULLCONTENT: draws the window even when another one covers it (Chrome, WinUI too).
+        bool ok = PrintWindow(h, dc, 2);
+        g.ReleaseHdc(dc);
+        if (!ok) g.CopyFromScreen(r.Left, r.Top, 0, 0, new Size(width, height));
+      }
+      // Drop the invisible resize border Windows 10 adds around windows.
+      RECT vis;
+      shot = full;
+      if (DwmGetWindowAttribute(h, 9, out vis, Marshal.SizeOf(typeof(RECT))) == 0) {
+        var crop = Rectangle.Intersect(new Rectangle(vis.Left - r.Left, vis.Top - r.Top, vis.Right - vis.Left, vis.Bottom - vis.Top),
+          new Rectangle(0, 0, width, height));
+        if (crop.Width > 1 && crop.Height > 1 && (crop.Width < width || crop.Height < height)) {
+          shot = full.Clone(crop, full.PixelFormat);
+          full.Dispose();
+        }
+      }
+      var title = new StringBuilder(300);
+      GetWindowText(h, title, 300);
+      uint pid;
+      GetWindowThreadProcessId2(h, out pid);
+      what = App((int)pid) + " - " + Clean(title.ToString(), 100);
+    }
+    try {
+      double scale = Math.Min(1.0, (double)maxSide / Math.Max(shot.Width, shot.Height));
+      int w2 = Math.Max(1, (int)(shot.Width * scale)), h2 = Math.Max(1, (int)(shot.Height * scale));
+      using (var small = new Bitmap(w2, h2))
+      using (var ms = new MemoryStream()) {
+        using (Graphics g = Graphics.FromImage(small)) {
+          g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+          g.DrawImage(shot, 0, 0, w2, h2);
+        }
+        var jpeg = ImageCodecInfo.GetImageEncoders().First(c => c.MimeType == "image/jpeg");
+        var opts = new EncoderParameters(1);
+        opts.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 82L);
+        small.Save(ms, jpeg, opts);
+        return "OK " + what + " (" + w2 + "x" + h2 + ")\n" + Convert.ToBase64String(ms.ToArray());
+      }
+    } finally { shot.Dispose(); }
   }
 
   public static string Keys(string keys) {

@@ -53,7 +53,7 @@ export type ClientMessage =
   | { type: "setFallbackProvider"; id: string | null }
   | { type: "removeProvider"; id: string }
   /** Settings → Tasks: which provider and model does a job. Listen can be "off"; speak can be "windows" or "off". */
-  | { type: "setTask"; task: "chat" | "listen" | "speak"; choice: TaskChoice | "off" | "windows" }
+  | { type: "setTask"; task: "chat" | "listen" | "speak" | "see"; choice: TaskChoice | "off" | "windows" | "chat" }
   /** Settings → Assistant: name, personality, language... Only the fields given change. */
   | { type: "setPersona"; persona: Partial<Persona> }
   /** Settings → Work: what the assistant may read to know the user's work. */
@@ -208,6 +208,7 @@ export const TOOL_GROUPS = [
   "work",
   "memory",
   "agents",
+  "screen",
   "mcp",
 ] as const;
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
@@ -293,6 +294,8 @@ export interface Tasks {
   chat: TaskChoice;
   listen: TaskChoice | "off";
   speak: TaskChoice | "windows" | "off";
+  /** Screen vision: a model that reads images, "chat" (the chat model) or off. */
+  see: TaskChoice | "chat" | "off";
 }
 
 export interface ProviderInfo {
@@ -349,6 +352,8 @@ export type ServerMessage =
   | { type: "mcp"; servers: McpServerInfo[] }
   | { type: "agents"; jobs: AgentJobInfo[]; found: Record<AgentKind, string | null> }
   | { type: "agentDiff"; id: string; diff: string }
+  /** A picture the assistant looked at during this answer (JPEG, base64), shown small under it. */
+  | { type: "image"; id: string; jpeg: string; caption: string }
   | { type: "mcpSaved"; reqId: string; ok: boolean; message: string; id?: string }
   /** Part of the spoken answer: MP3 or WAV (base64), played in `seq` order. `audio: null` = nothing to play (end marker or skipped). */
   | { type: "speech"; id: string; seq: number; audio: string | null; last: boolean }

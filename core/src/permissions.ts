@@ -39,6 +39,7 @@ const GROUP_OF: Record<string, ToolGroup> = {
   forget: "memory",
   recall: "memory",
   agent_run: "agents",
+  screen_look: "screen",
   // Reading or stopping a job changes no code.
   agent_status: "work",
   agent_stop: "work",
@@ -57,6 +58,8 @@ export const DEFAULT_PERMISSIONS: Permissions = {
   memory: "allow",
   // An agent edits code: the user reads the task before it starts.
   agents: "ask",
+  // A screenshot can show anything (mail, chats, bank pages) and goes to the AI: ask first.
+  screen: "ask",
   // Third-party servers can do anything: confirm each call until the user trusts them.
   mcp: "ask",
 };

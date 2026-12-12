@@ -80,6 +80,7 @@ export interface TaskChoice {
 export type ListenChoice = TaskChoice | "off";
 /** Voice output: a provider model, the free built-in Windows voice, or off. */
 export type SpeakChoice = TaskChoice | "windows" | "off";
+export type SeeChoice = TaskChoice | "chat" | "off";
 
 export interface AppConfig {
   assistantName: string;
@@ -98,7 +99,7 @@ export interface AppConfig {
   providers: Record<string, ProviderConfig>;
   voice?: VoiceConfig;
   /** Which model does each voice job (resolved from the user's choices and the voice defaults). */
-  tasks: { listen: ListenChoice; speak: SpeakChoice };
+  tasks: { listen: ListenChoice; speak: SpeakChoice; see: SeeChoice };
   /** Settings → Work. */
   work: WorkSettings;
   /** Settings → Permissions. */
@@ -122,7 +123,7 @@ interface UserSettings {
   providers?: Record<string, ProviderConfig>;
   voice?: Partial<VoiceConfig>;
   /** Settings → Tasks. chat overrides provider + that provider's model. */
-  tasks?: { chat?: TaskChoice; listen?: ListenChoice; speak?: SpeakChoice };
+  tasks?: { chat?: TaskChoice; listen?: ListenChoice; speak?: SpeakChoice; see?: SeeChoice };
   /** Settings → Assistant. */
   persona?: Partial<Persona>;
   /** Settings → Work. */
@@ -205,6 +206,8 @@ export function loadConfig(): AppConfig {
       speak:
         user.tasks?.speak ??
         (voice?.provider ? { provider: voice.provider, model: voice.ttsModel ?? "auto" } : "windows"),
+      // Most chat models today read images too.
+      see: user.tasks?.see ?? "chat",
     },
   };
   // Chat task: a provider and a model the user picked (maybe not that provider's default model).
@@ -225,10 +228,11 @@ export function loadConfig(): AppConfig {
     }
   }
   // A voice task whose provider was removed: use the safe choice instead.
-  const gone = (c: ListenChoice | SpeakChoice) =>
+  const gone = (c: ListenChoice | SpeakChoice | SeeChoice) =>
     typeof c === "object" && config.providers[c.provider]?.type !== "openai-compatible";
   if (gone(config.tasks.listen)) config.tasks.listen = "off";
   if (gone(config.tasks.speak)) config.tasks.speak = "windows";
+  if (gone(config.tasks.see)) config.tasks.see = "chat";
   // A provider that was removed: fall back to one that exists rather than failing every message.
   if (!config.providers[config.provider]) config.provider = Object.keys(config.providers)[0] ?? config.provider;
   if (config.fallbackProvider && !config.providers[config.fallbackProvider]) config.fallbackProvider = undefined;
@@ -262,10 +266,10 @@ export function setActiveProvider(id: string): AppConfig {
   return loadConfig();
 }
 
-export type TaskName = "chat" | "listen" | "speak";
+export type TaskName = "chat" | "listen" | "speak" | "see";
 
 /** Settings → Tasks: which provider and model does this job. */
-export function setTask(task: TaskName, choice: TaskChoice | "off" | "windows"): AppConfig {
+export function setTask(task: TaskName, choice: TaskChoice | "off" | "windows" | "chat"): AppConfig {
   const config = loadConfig();
   const user = loadUserSettings();
   if (typeof choice === "object") {
@@ -280,9 +284,13 @@ export function setTask(task: TaskName, choice: TaskChoice | "off" | "windows"):
     if (typeof choice !== "object") throw new Error("Chat needs a provider and a model.");
     saveUserSettings({ ...user, provider: choice.provider, tasks: { ...user.tasks, chat: choice } });
   } else if (task === "listen") {
-    if (choice === "windows") throw new Error("Windows can't listen yet: pick a provider, or off.");
+    if (choice === "windows" || choice === "chat") throw new Error("Listen needs a provider, or off.");
     saveUserSettings({ ...user, tasks: { ...user.tasks, listen: choice } });
+  } else if (task === "see") {
+    if (choice === "windows") throw new Error("See needs a provider, the chat model, or off.");
+    saveUserSettings({ ...user, tasks: { ...user.tasks, see: choice } });
   } else {
+    if (choice === "chat") throw new Error("Speak needs a provider, Windows, or off.");
     saveUserSettings({ ...user, tasks: { ...user.tasks, speak: choice } });
   }
   return loadConfig();

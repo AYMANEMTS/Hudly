@@ -378,6 +378,8 @@ async function runChat(
         } else if (ev.type === "tool") {
           if (ev.ran) answered = true;
           send(ws, { type: "tool", id, name: ev.name });
+        } else if (ev.type === "image") {
+          send(ws, { type: "image", id, jpeg: ev.jpeg, caption: ev.caption });
         }
         // Keep the active provider's prefix so the next message goes back to it.
         else {

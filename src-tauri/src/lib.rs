@@ -115,6 +115,24 @@ fn toggle(app: &AppHandle) {
     }
 }
 
+/// Keeps the Hudly window out of every screen capture (WDA_EXCLUDEFROMCAPTURE, Windows 10 2004+).
+/// When the assistant looks at the screen it sees what is behind the launcher, not the launcher;
+/// it also keeps the chat out of screen shares and recordings.
+#[cfg(windows)]
+fn exclude_from_capture(w: &tauri::WebviewWindow) {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SetWindowDisplayAffinity(hwnd: *mut std::ffi::c_void, affinity: u32) -> i32;
+    }
+    const WDA_EXCLUDEFROMCAPTURE: u32 = 0x11;
+    if let Ok(hwnd) = w.hwnd() {
+        // SAFETY: a valid top-level window handle owned by this process.
+        unsafe {
+            SetWindowDisplayAffinity(hwnd.0, WDA_EXCLUDEFROMCAPTURE);
+        }
+    }
+}
+
 /// The window only ever shows the app itself. A link in an answer must never load a web page
 /// inside it (that page would sit in a trusted, always-on-top window): links open in the
 /// user's browser from the UI instead, and any other navigation is refused here.
@@ -162,6 +180,11 @@ pub fn run() {
         .manage(CoreProcess(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![get_core])
         .setup(move |app| {
+            #[cfg(windows)]
+            if let Some(w) = app.get_webview_window("main") {
+                exclude_from_capture(&w);
+            }
+
             let child = spawn_core(app.state::<CoreInfo>().inner())?;
             *app.state::<CoreProcess>().0.lock().unwrap() = Some(child);
 

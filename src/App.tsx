@@ -43,6 +43,8 @@ interface ChatMessage {
   role: "user" | "assistant";
   text: string;
   tools: string[];
+  /** Pictures a tool sent to the AI (screen vision). Not saved: they stay in this window only. */
+  images?: { jpeg: string; caption: string }[];
   confirms?: Confirmation[];
   voice?: boolean;
   error?: string;
@@ -147,6 +149,12 @@ const CalendarIcon = () => (
   </Icon>
 );
 
+const ScreenIcon = () => (
+  <Icon>
+    <rect x="3.5" y="4.5" width="17" height="12" rx="1.8" />
+    <path d="M9 20h6M12 16.5V20" />
+  </Icon>
+);
 const AgentIcon = () => (
   <Icon>
     <path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" />
@@ -355,6 +363,9 @@ export default function App() {
         case "tool":
           patch(msg.id, (m) => ({ ...m, tools: [...m.tools, msg.name] }));
           break;
+        case "image":
+          patch(msg.id, (m) => ({ ...m, images: [...(m.images ?? []), { jpeg: msg.jpeg, caption: msg.caption }] }));
+          break;
         case "confirm":
           showWindow();
           patch(msg.id, (m) => ({
@@ -465,7 +476,9 @@ export default function App() {
 
   // --- persistence, scroll, window ------------------------------------------
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ messages, sessionId }));
+    // Screenshots are not kept on disk: they can show anything.
+    const light = messages.map((m) => (m.images ? { ...m, images: undefined } : m));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ messages: light, sessionId }));
     feedRef.current?.scrollTo({ top: feedRef.current.scrollHeight });
   }, [messages, sessionId, showLog]);
 
@@ -656,13 +669,14 @@ export default function App() {
     setShowSettings((v) => !v);
   };
 
-  // Home menu: quick questions plus the two panels. Ctrl+1…5 or arrows + Enter.
+  // Home menu: quick questions plus the panels. Ctrl+1…6 or arrows + Enter.
   const menu: MenuItem[] = [
     { label: t.menu.projects, icon: <FolderIcon />, keys: "1", run: () => send(t.ask.projects) },
     { label: t.menu.apps, icon: <AppsIcon />, keys: "2", run: () => send(t.ask.apps) },
     { label: t.menu.system, icon: <ChipIcon />, keys: "3", run: () => send(t.ask.system) },
     { label: t.menu.clipboard, icon: <ClipIcon />, keys: "4", run: () => send(t.ask.clipboard) },
     { label: t.menu.today, icon: <CalendarIcon />, keys: "5", run: () => send(t.ask.today) },
+    { label: t.menu.screen, icon: <ScreenIcon />, keys: "6", run: () => send(t.ask.screen) },
     { label: t.menu.agents, icon: <AgentIcon />, keys: "J", run: toggleAgents },
     { label: t.menu.history, icon: <HistoryIcon />, keys: "L", run: toggleLog },
     { label: t.menu.settings, icon: <GearIcon />, keys: ",", run: toggleSettings },
@@ -779,7 +793,7 @@ export default function App() {
       } else if (e.ctrlKey && k === ",") {
         e.preventDefault();
         toggleSettings();
-      } else if (e.ctrlKey && /^[1-5]$/.test(k)) {
+      } else if (e.ctrlKey && /^[1-6]$/.test(k)) {
         e.preventDefault();
         menu[Number(k) - 1].run();
       } else if (view === "home" && !input && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
@@ -811,6 +825,12 @@ export default function App() {
             ))}
           </div>
         )}
+        {m.images?.map((img, i) => (
+          <figure key={i} className="shot" title={t.sentPicture}>
+            <img src={`data:image/jpeg;base64,${img.jpeg}`} alt={img.caption} />
+            <figcaption>{img.caption}</figcaption>
+          </figure>
+        ))}
         {m.confirms?.map((c) => (
           <div key={c.callId} className={`confirm ${c.state}`}>
             <div className="confirm-title">{c.title}</div>

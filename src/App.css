@@ -1091,3 +1091,23 @@ textarea::placeholder {
 .diff .hunk {
   color: #60a5fa;
 }
+
+/* A screenshot the assistant sent to the AI (screen vision), shown small under the answer. */
+.shot {
+  margin: 4px 0 8px;
+}
+.shot img {
+  display: block;
+  max-width: 220px;
+  max-height: 140px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+.shot figcaption {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

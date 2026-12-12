@@ -12,6 +12,8 @@ export interface ToolContext {
   /** Asks the user in the chat; resolves false if refused, stopped or ignored. */
   confirm(title: string, detail: string): Promise<boolean>;
   signal: AbortSignal;
+  /** Shows a picture the tool used (JPEG, base64) under the answer, so the user sees what was sent. */
+  show?(jpeg: string, caption: string): void;
 }
 
 export interface Tool {

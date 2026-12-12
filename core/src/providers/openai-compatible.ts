@@ -24,6 +24,7 @@ const BUILT_IN: Tool[] = [
   ...BROWSER_TOOLS,
   ...DESKTOP_TOOLS,
   ...AGENT_TOOLS,
+  ...SCREEN_TOOLS,
 ];
 
 /** Built-in tools plus those of every connected MCP server (they change as servers come and go). */
@@ -32,6 +33,7 @@ import { type ChatEvent, type ChatRequest, friendlyError, ProviderError } from "
 import { m } from "../messages.ts";
 import { mcpTools } from "../mcp.ts";
 import { AGENT_TOOLS } from "../tools/agents.ts";
+import { SCREEN_TOOLS } from "../tools/screen.ts";
 
 type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 type ToolSpec = OpenAI.Chat.Completions.ChatCompletionTool;
@@ -312,8 +314,10 @@ export async function* chatOpenAICompatible(p: OpenAICompatibleProvider, req: Ch
         } else {
           // Track refusals inside the tool too (a risky click, a PowerShell command).
           let refused = false;
+          const shown: { jpeg: string; caption: string }[] = [];
           const toolCtx = {
             ...ctx,
+            show: (jpeg: string, caption: string) => shown.push({ jpeg, caption }),
             confirm: async (title: string, d: string) => {
               const ok = await ctx.confirm(title, d);
               if (!ok) refused = true;
@@ -327,6 +331,7 @@ export async function* chatOpenAICompatible(p: OpenAICompatibleProvider, req: Ch
             return `Error: ${err instanceof Error ? err.message : String(err)}`;
           });
           log(failed ? "error" : refused ? "refused" : "done");
+          for (const s of shown) yield { type: "image", ...s };
         }
       }
       messages.push({ role: "tool", tool_call_id: call.id, content: truncate(result ?? "") });

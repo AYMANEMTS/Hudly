@@ -57,6 +57,10 @@ const en = {
   backupMustBeCompatible: "Only an OpenAI-compatible AI can be the backup.",
   pricesInvalid: "Prices must be numbers in USD per 1M tokens.",
   // agents (Claude Code / Codex)
+  seeOff: "Screen vision is off. Turn it on in Settings → Tasks → See.",
+  seeNoProvider: (name: S) => `See: ${name} can't read images here. Pick a model in Settings → Tasks → See.`,
+  seeFailed: (model: S) =>
+    `The model ${model} could not read the picture (it may not accept images; pick a vision model in Settings → Tasks → See)`,
   agentNotFound: (name: S) => `${name} was not found on this PC. Install it, or set its path in Settings → Work.`,
   agentNotGit: (project: S) => `${project} is not a git repository, so its changes could not be shown.`,
   agentBusy: (project: S, name: S) => `${name} is already working on ${project}. Wait for it, or stop it.`,
@@ -119,6 +123,9 @@ const en = {
     desktopKeys: (keys: S) => `Desktop: pressing ${keys}`,
     mcp: (server: S, tool: S) => `${server}: ${tool}`,
     agentRun: (agent: S, project: S) => `${agent} on ${project}`,
+    screenLook: (what: S) => `Look at ${what}`,
+    screenWindow: "the window you are looking at",
+    screenAll: "the whole screen",
     agentStatus: "Checking the agents",
     agentStop: "Stopping the agent",
   },
@@ -176,6 +183,11 @@ const fr: Messages = {
   onlyOwnRemovable: "Seules les IA que tu as ajoutées peuvent être supprimées.",
   backupMustBeCompatible: "Seule une IA compatible OpenAI peut servir de secours.",
   pricesInvalid: "Les prix doivent être des nombres en USD pour 1M de tokens.",
+  seeOff: "La vision de l'écran est désactivée. Active-la dans Réglages → Tâches → Voir.",
+  seeNoProvider: (name) =>
+    `Voir : ${name} ne peut pas lire d'images ici. Choisis un modèle dans Réglages → Tâches → Voir.`,
+  seeFailed: (model) =>
+    `Le modèle ${model} n'a pas pu lire l'image (il n'accepte peut-être pas les images ; choisis un modèle de vision dans Réglages → Tâches → Voir)`,
   agentNotFound: (name) =>
     `${name} est introuvable sur ce PC. Installe-le, ou indique son chemin dans Réglages → Travail.`,
   agentNotGit: (project) => `${project} n'est pas un dépôt git : ses changements ne pourraient pas être affichés.`,
@@ -237,6 +249,9 @@ const fr: Messages = {
     desktopKeys: (keys) => `Bureau : touches ${keys}`,
     mcp: (server, tool) => `${server} : ${tool}`,
     agentRun: (agent, project) => `${agent} sur ${project}`,
+    screenLook: (what) => `Regarder ${what}`,
+    screenWindow: "la fenêtre que tu regardes",
+    screenAll: "tout l'écran",
     agentStatus: "Vérification des agents",
     agentStop: "Arrêt de l'agent",
   },
@@ -291,6 +306,10 @@ const ar: Messages = {
   onlyOwnRemovable: "لا يمكن حذف إلا الذكاء الذي أضفته.",
   backupMustBeCompatible: "لا يمكن أن يكون الاحتياطي إلا ذكاءً متوافقًا مع OpenAI.",
   pricesInvalid: "يجب أن تكون الأسعار أرقامًا بالدولار لكل مليون توكن.",
+  seeOff: "رؤية الشاشة متوقفة. فعّلها في الإعدادات ← المهام ← الرؤية.",
+  seeNoProvider: (name) => `الرؤية: لا يستطيع ${name} قراءة الصور هنا. اختر نموذجًا في الإعدادات ← المهام ← الرؤية.`,
+  seeFailed: (model) =>
+    `لم يستطع النموذج ${model} قراءة الصورة (ربما لا يقبل الصور؛ اختر نموذج رؤية في الإعدادات ← المهام ← الرؤية)`,
   agentNotFound: (name) => `لم يتم العثور على ${name} في هذا الحاسوب. ثبّته، أو حدّد مساره في الإعدادات ← العمل.`,
   agentNotGit: (project) => `${project} ليس مستودع git، فلا يمكن عرض تغييراته.`,
   agentBusy: (project, name) => `${name} يعمل بالفعل على ${project}. انتظره أو أوقفه.`,
@@ -350,6 +369,9 @@ const ar: Messages = {
     desktopKeys: (keys) => `سطح المكتب: الضغط على ${keys}`,
     mcp: (server, tool) => `${server}: ${tool}`,
     agentRun: (agent, project) => `${agent} على ${project}`,
+    screenLook: (what) => `النظر إلى ${what}`,
+    screenWindow: "النافذة التي تنظر إليها",
+    screenAll: "الشاشة كلها",
     agentStatus: "فحص الوكلاء",
     agentStop: "إيقاف الوكيل",
   },

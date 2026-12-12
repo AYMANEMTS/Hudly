@@ -1,6 +1,7 @@
-// Settings → Tasks: the assistant does three jobs, and each can use a different provider and model.
+// Settings → Tasks: the assistant does four jobs, and each can use a different provider and model.
 // Chat (thinks and acts), Listen (voice → text), Speak (text → voice). A user can chat with
 // Claude, listen with Groq's Whisper and speak with OpenAI, or keep the free Windows voice.
+// See (screen vision) reads screenshots; by default it is the chat model itself.
 
 import { useEffect, useState } from "react";
 import type { ClientMessage, ProviderInfo, ServerMessage, Tasks } from "../shared/protocol";
@@ -10,16 +11,17 @@ import { useT } from "./i18n";
 type Check = Extract<ServerMessage, { type: "providerCheck" }>;
 type TaskName = keyof Tasks;
 
-const TASKS: TaskName[] = ["chat", "listen", "speak"];
+const TASKS: TaskName[] = ["chat", "listen", "speak", "see"];
 
 /** Model names that look made for each job, listed first in the suggestions. */
 const LOOKS_LIKE: Record<TaskName, RegExp> = {
   chat: /^(?!.*(whisper|transcri|tts|speech|embed|dall|image|moderation)).*/i,
   listen: /whisper|transcri|stt|audio|auto/i,
   speak: /tts|speech|voice|audio|auto/i,
+  see: /vision|vl\b|4o|4\.1|gpt-5|gemini|claude|llava|pixtral|llama-?4|gemma-?3|image/i,
 };
 
-/** "off" / "windows" / a provider id, plus the model when it is a provider. */
+/** "off" / "windows" / "chat" (same as chat) / a provider id, plus the model when it is a provider. */
 interface Draft {
   pick: string;
   model: string;
@@ -28,7 +30,7 @@ interface Draft {
 const toDraft = (c: Tasks[TaskName]): Draft =>
   typeof c === "object" ? { pick: c.provider, model: c.model } : { pick: c, model: "" };
 const same = (a: Draft, b: Draft) => a.pick === b.pick && (a.model === b.model || !isProvider(a.pick));
-const isProvider = (pick: string) => pick !== "off" && pick !== "windows";
+const isProvider = (pick: string) => pick !== "off" && pick !== "windows" && pick !== "chat";
 
 export function TaskSettings(props: {
   providers: ProviderInfo[];
@@ -42,6 +44,7 @@ export function TaskSettings(props: {
     chat: toDraft(tasks.chat),
     listen: toDraft(tasks.listen),
     speak: toDraft(tasks.speak),
+    see: toDraft(tasks.see),
   }));
   // Model lists per provider, loaded once when a provider is picked.
   const [models, setModels] = useState<Record<string, string[]>>({});
@@ -51,7 +54,12 @@ export function TaskSettings(props: {
   // Saved elsewhere (another window, or a provider removed): show the real choice again.
   const saved = JSON.stringify(tasks);
   useEffect(() => {
-    setDrafts({ chat: toDraft(tasks.chat), listen: toDraft(tasks.listen), speak: toDraft(tasks.speak) });
+    setDrafts({
+      chat: toDraft(tasks.chat),
+      listen: toDraft(tasks.listen),
+      speak: toDraft(tasks.speak),
+      see: toDraft(tasks.see),
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [saved]);
 
@@ -78,7 +86,7 @@ export function TaskSettings(props: {
     let model =
       current.pick === value
         ? current.model
-        : task === "chat"
+        : task === "chat" || task === "see"
           ? (providers.find((p) => p.id === value)?.model ?? "")
           : "";
     setDrafts((d) => ({ ...d, [task]: { pick: value, model } }));
@@ -95,7 +103,7 @@ export function TaskSettings(props: {
     send({
       type: "setTask",
       task,
-      choice: isProvider(d.pick) ? { provider: d.pick, model: d.model.trim() } : (d.pick as "off" | "windows"),
+      choice: isProvider(d.pick) ? { provider: d.pick, model: d.model.trim() } : (d.pick as "off" | "windows" | "chat"),
     });
     setNote({ task, ok: true, text: t.saved });
   };
@@ -122,6 +130,7 @@ export function TaskSettings(props: {
             <div className="task-pick">
               <select value={d.pick} onChange={(e) => void pick(name, e.target.value)}>
                 {name === "speak" && <option value="windows">{t.windowsVoice}</option>}
+                {name === "see" && <option value="chat">{t.sameAsChat}</option>}
                 {name !== "chat" && <option value="off">{t.off}</option>}
                 {/* A saved provider that lost its key still shows, so the select never lies. */}
                 {isProvider(d.pick) && !options.some((p) => p.id === d.pick) && (

@@ -5,6 +5,8 @@ export type ChatEvent =
   | { type: "text"; text: string }
   /** Status line. `ran` marks a PC tool that actually ran (so the turn must not be replayed elsewhere). */
   | { type: "tool"; name: string; ran?: boolean }
+  /** A picture a tool looked at (screen vision), for the chat thumbnail. */
+  | { type: "image"; jpeg: string; caption: string }
   /** usage is missing when the provider did not report token counts. */
   | { type: "done"; sessionId: string; model: string; usage?: ReplyUsage };
 

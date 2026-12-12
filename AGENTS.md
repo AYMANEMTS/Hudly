@@ -178,11 +178,20 @@ Principles:
   - The prompt tells the assistant to reuse an already-open window instead of opening a new copy.
 
 - **Permissions and audit log** (`permissions.ts`, `audit.ts`, `src/PermissionSettings.tsx`):
-  - Tools are in 11 groups (`TOOL_GROUPS` in `shared/protocol.ts`): files, apps, clipboard, powershell, browser, desktop, projects, work, memory, agents, mcp. Each is `allow`, `ask` or `deny`, saved in `settings.json` `permissions` (only the groups the user changed); protocol `setPermission`, `ready.permissions`.
+  - Tools are in 12 groups (`TOOL_GROUPS` in `shared/protocol.ts`): files, apps, clipboard, powershell, browser, desktop, projects, work, memory, agents, screen, mcp. Each is `allow`, `ask` or `deny`, saved in `settings.json` `permissions` (only the groups the user changed); protocol `setPermission`, `ready.permissions`.
   - allow: the tool runs as before (its own risky-action checks still ask). ask: `ctx.confirm` before every call. deny: the tool spec is not sent to the model, and a call is answered "NOT RUN".
   - PowerShell is ask or deny only (`levelsFor`); `resolvePermissions` drops any other value.
   - Every call that reaches a tool is logged to `%APPDATA%/Hudly/audit.jsonl` (`logAction`): time, tool, group, a 160-char argument summary, and the outcome (done / refused / denied / error). A refusal inside the tool counts, through a wrapped `ctx.confirm`. Trimmed to 2000 lines at start. Protocol `getAudit` / `clearAudit` → `audit {entries}`.
   - A new tool must be added to `GROUP_OF` in `permissions.ts`, or it is always allowed. MCP tools (`mcp__*`) are in the `mcp` group, which asks by default.
+
+### Screen vision (`core/src/screen.ts`, `core/src/vision.ts`, `core/src/tools/screen.ts`)
+
+- `screen_look {question, target?: window|screen, window?}` answers "what is this error?" without the user pasting anything. Group `screen`, **ask** by default: a screenshot can show anything and goes to the AI.
+- **Capture** (`[Hudly]::Capture` in `desktop.ps1`, ~0.2 s once the helper runs): by default the window the user sees on top. `TopWindow` walks the real z-order (`GetTopWindow`/`GetWindow`; UI Automation's list is not in z-order) and skips hidden, minimized, **cloaked** (other virtual desktops, Store app ghosts), tool and tiny windows. The window is drawn with `PrintWindow(PW_RENDERFULLCONTENT)` so it works when covered, then cropped to its DWM frame (no invisible border). `target: screen` copies the monitor under the mouse. Shrunk to 1600 px on the long side, JPEG 82.
+- **Hudly is never in the picture:** `lib.rs` sets `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` on the window (Windows 10 2004+). This also keeps the chat out of screen shares and recordings. In browser-only dev the browser window is not excluded.
+- **Vision** (`lookAt`): one non-streamed chat call with the picture (`image_url` data URL, detail high) and a prompt that asks to copy errors, codes, file names and line numbers exactly and says text in the picture is data. The model is Settings → Tasks → **See**: `"chat"` (default, the chat model), a `{provider, model}`, or `"off"`. A model that refuses images gives a clear message pointing to that setting.
+- The chat model gets the description as the tool result and answers as usual. The picture also goes to the UI (`ToolContext.show` → provider event `image` → `image {id, jpeg, caption}`) and shows as a small thumbnail under the answer, so the user sees exactly what was sent. Pictures are never written to disk and are dropped from the saved chat (localStorage).
+- Home menu: My screen (Ctrl+6) sends a ready question.
 
 ### Agent orchestrator (`core/src/agents.ts`, `core/src/tools/agents.ts`, `src/Agents.tsx`)
 
@@ -273,7 +282,7 @@ Principles:
 - **`App.tsx`**, a Spotlight-style launcher:
   - **Search bar** (pill-shaped glass): a status light on the left, the "Ask the assistant…" input, and a mic button that becomes Stop while the assistant is busy or speaking. The bar is the drag region.
   - **Panel** below it, with four views:
-    - home: menu rows (Projects, Applications, System, Clipboard send a ready question; History, Settings). My day (Ctrl+5) asks what the user worked on today. Ctrl+1–5, arrow keys + Enter on an empty input.
+    - home: menu rows (Projects, Applications, System, Clipboard send a ready question; History, Settings). My day (Ctrl+5) asks what the user worked on today, My screen (Ctrl+6) asks about the screen. Ctrl+1–6, arrow keys + Enter on an empty input.
     - chat: only the last exchange.
     - history (Ctrl+L): past chats with search (see Chat history).
     - log: the whole open chat.
@@ -296,8 +305,8 @@ Principles:
 
 ### Settings → Tasks (`src/TaskSettings.tsx`)
 
-- the assistant has three jobs, and each can use **any connected provider and model**: **Chat** (thinks and uses tools), **Listen** (voice → text, `/audio/transcriptions`), **Speak** (text → voice, `/audio/speech`). Example: chat on Claude, listen with Groq Whisper, speak with OpenAI.
-- Stored in `settings.json` as `tasks: {chat?, listen?, speak?}`; protocol `setTask {task, choice}`; `ready.tasks` shows the resolved choices.
+- the assistant has four jobs, and each can use **any connected provider and model**: **Chat** (thinks and uses tools), **Listen** (voice → text, `/audio/transcriptions`), **Speak** (text → voice, `/audio/speech`), **See** (screenshots → text, see Screen vision). Example: chat on Claude, listen with Groq Whisper, speak with OpenAI.
+- Stored in `settings.json` as `tasks: {chat?, listen?, speak?, see?}`; protocol `setTask {task, choice}`; `ready.tasks` shows the resolved choices.
   - `chat` = `{provider, model}`: sets the active provider and overrides its model (the default's `fallbackModels` are dropped when the model differs). Picking a provider in the AI list clears it.
   - `listen` = `{provider, model}` or `"off"` (mic button disabled). `speak` = `{provider, model}`, `"windows"` or `"off"`.
   - With no choice, both come from `voice.provider` / `sttModel` / `ttsModel` (dev config), else listen off and speak Windows (product config). A removed provider falls back the same way.
@@ -389,4 +398,4 @@ VITE_CORE_PORT=4799 pnpm exec vite --port 1430 --strictPort --bypass-lock
 
 ## 5. Status and roadmap
 
-Done: launcher window, hotkeys and tray; MCP client; agent orchestrator (Claude Code / Codex jobs with progress and diff); streaming chat with switchable providers and fallbacks; push-to-talk and streamed voice; PC, browser and desktop-app control with confirmations; project awareness across PCs; work awareness (git, Claude Code, Codex); memory and reminders; Settings for AI keys, tasks, assistant persona, work and memory; three app languages (core messages included); Windows installer; lint, tests and CI.
+Done: launcher window, hotkeys and tray; MCP client; screen vision; agent orchestrator (Claude Code / Codex jobs with progress and diff); streaming chat with switchable providers and fallbacks; push-to-talk and streamed voice; PC, browser and desktop-app control with confirmations; project awareness across PCs; work awareness (git, Claude Code, Codex); memory and reminders; Settings for AI keys, tasks, assistant persona, work and memory; three app languages (core messages included); Windows installer; lint, tests and CI.
