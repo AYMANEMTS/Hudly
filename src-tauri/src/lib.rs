@@ -27,6 +27,7 @@ fn root() -> PathBuf {
 #[serde(rename_all = "camelCase")]
 struct AppConfig {
     hotkey: String,
+    selection_hotkey: Option<String>,
     hide_on_blur: bool,
     core_port: u16,
     voice: Option<VoiceConfig>,
@@ -104,6 +105,22 @@ fn reveal(app: &AppHandle) {
     let _ = w.set_focus();
 }
 
+/// The window in front right now (the app whose selected text the selection hotkey copies).
+#[cfg(windows)]
+fn foreground_window() -> i64 {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetForegroundWindow() -> *mut std::ffi::c_void;
+    }
+    // SAFETY: no arguments; returns a window handle or null.
+    unsafe { GetForegroundWindow() as i64 }
+}
+
+#[cfg(not(windows))]
+fn foreground_window() -> i64 {
+    0
+}
+
 fn toggle(app: &AppHandle) {
     let Some(w) = app.get_webview_window("main") else {
         return;
@@ -170,6 +187,7 @@ pub fn run() {
     };
     let hotkey = config.hotkey.clone();
     let voice_hotkey = config.voice.map(|v| v.hotkey);
+    let selection_hotkey = config.selection_hotkey.clone();
     let hide_on_blur = config.hide_on_blur;
 
     let app = tauri::Builder::default()
@@ -206,6 +224,19 @@ pub fn run() {
                         }
                         ShortcutState::Released => {
                             let _ = app.emit("voice", "stop");
+                        }
+                    },
+                )?;
+            }
+
+            // Selected text: the UI asks the core to copy it from this window, then shows itself.
+            // The window is not shown here, so the user's app keeps the focus (and its selection).
+            if let Some(selection_hotkey) = &selection_hotkey {
+                app.global_shortcut().on_shortcut(
+                    selection_hotkey.as_str(),
+                    |app, _shortcut, event| {
+                        if event.state == ShortcutState::Pressed {
+                            let _ = app.emit("selection", foreground_window());
                         }
                     },
                 )?;

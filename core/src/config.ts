@@ -105,6 +105,8 @@ export interface AppConfig {
   /** Settings → Permissions. */
   permissions: Permissions;
   hotkey: string;
+  /** Copies the selected text in any app and opens the assistant on it (read by the Rust side). */
+  selectionHotkey?: string;
   hideOnBlur: boolean;
   corePort: number;
 }

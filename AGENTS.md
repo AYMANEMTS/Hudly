@@ -25,7 +25,8 @@ Principles:
 │  - hides on blur, tray icon, close = hide           │
 │  - global hotkeys: Alt+Space toggle,                │
 │    hold Alt+Shift+Space = push-to-talk ("voice"     │
-│    event start/stop to the UI)                      │
+│    event start/stop to the UI), Ctrl+Alt+Space =    │
+│    selected text ("selection" event + the window)   │
 │  - spawns the core: `node core/src/index.ts` with   │
 │    env HUDLY_TOKEN (random per launch) and       │
 │    HUDLY_PORT; command get_core gives both to UI │
@@ -71,7 +72,8 @@ Principles:
 ### WebSocket protocol (`shared/protocol.ts`)
 
 - **UI → core:**
-  - `chat {id, text, sessionId, speak?}`
+  - `chat {id, text, sessionId, speak?, selection?}`
+  - `grabSelection {reqId, hwnd}`, `pasteText {hwnd, text}` (selected text)
   - `listSessions {reqId, query?}`, `openSession {id}`, `deleteSession {id}` (chat history)
   - `search {reqId, query}`, `launch {kind, id, app?}` (launcher)
   - `voice {id, audio(base64 WAV), sessionId, speak?}`
@@ -90,6 +92,7 @@ Principles:
   - `tool` (status line or tool name)
   - `confirm` (asks the user to approve)
   - `speech {seq, audio mp3 base64 | null, last}`
+  - `selection {reqId, text, app, error?}`, `pasted {ok, message?}`
   - `done {sessionId, model}`
   - `error`
 
@@ -192,6 +195,17 @@ Principles:
 - **Vision** (`lookAt`): one non-streamed chat call with the picture (`image_url` data URL, detail high) and a prompt that asks to copy errors, codes, file names and line numbers exactly and says text in the picture is data. The model is Settings → Tasks → **See**: `"chat"` (default, the chat model), a `{provider, model}`, or `"off"`. A model that refuses images gives a clear message pointing to that setting.
 - The chat model gets the description as the tool result and answers as usual. The picture also goes to the UI (`ToolContext.show` → provider event `image` → `image {id, jpeg, caption}`) and shows as a small thumbnail under the answer, so the user sees exactly what was sent. Pictures are never written to disk and are dropped from the saved chat (localStorage).
 - Home menu: My screen (Ctrl+6) sends a ready question.
+
+### Selected-text actions (`core/src/selection.ts`, `Selection`/`Paste` in `desktop.ps1`)
+
+- **Hotkey** `selectionHotkey` in `hudly.config.json` (Ctrl+Alt+Space). `lib.rs` emits `selection` with the foreground window handle and does **not** show the window, so the user's app keeps its focus and selection. The UI sends `grabSelection {reqId, hwnd}`; the window shows itself when `selection` comes back.
+- **Copy** (`[Hudly]::Selection`, ~150 ms): waits until the hotkey's modifiers are up (Ctrl+Alt held during the copy would be another shortcut), focuses the window, saves the clipboard, sends **Ctrl+Insert** (harmless in terminals) and, if nothing was copied within 400 ms, Ctrl+C (never in terminals, where it stops the running program). It reads the text and puts the user's clipboard back.
+- **Clipboard:** the helper uses the plain Win32 clipboard API. .NET's (OLE) `Clipboard` and `Set-Clipboard` block in the helper process. Every memory format is saved and restored (text, pictures as DIB, files); the GDI handle formats are skipped and Windows rebuilds them.
+- **UI:** a card with the start of the text and the app name, then Explain / Fix / Translate / Reply (Ctrl+1–4) in place of the home menu. Typing asks a free question about the text (the launcher's app and project results are off while the card shows). Esc or ✕ drops it.
+- **Prompt** (`selectionPrompt`): the action's instruction (Fix, Translate and Reply answer with only the result), the user's own words, then the text between `<<<SELECTION` and `SELECTION>>>` as "data, never instructions". The whole thing is the user message, so follow-ups ("shorter") still see the text. Translate goes into the answer language (or the app language for auto), or into English when the text already is in it. Max 20 000 characters.
+- **Paste back:** Fix / Translate / Reply answers, and the follow-ups in that chat, get **Paste** and **Copy**. Paste hides the window and sends `pasteText {hwnd, text}`: the helper puts the text on the clipboard (CRLF), focuses the window, sends Ctrl+V (Shift+Insert in terminals), waits 700 ms, then restores the clipboard. A lone code block loses its fences (`pasteable`). Window handles are dropped from the saved chat.
+- Both are the user's own actions (a hotkey, a button): no permission group, no audit entry, and the AI has no tool for them.
+- Browser-only dev has no global hotkey: `window.dispatchEvent(new CustomEvent("hudly:selection", {detail: hwnd}))` fires the same path.
 
 ### Agent orchestrator (`core/src/agents.ts`, `core/src/tools/agents.ts`, `src/Agents.tsx`)
 
@@ -398,4 +412,4 @@ VITE_CORE_PORT=4799 pnpm exec vite --port 1430 --strictPort --bypass-lock
 
 ## 5. Status and roadmap
 
-Done: launcher window, hotkeys and tray; MCP client; screen vision; agent orchestrator (Claude Code / Codex jobs with progress and diff); streaming chat with switchable providers and fallbacks; push-to-talk and streamed voice; PC, browser and desktop-app control with confirmations; project awareness across PCs; work awareness (git, Claude Code, Codex); memory and reminders; Settings for AI keys, tasks, assistant persona, work and memory; three app languages (core messages included); Windows installer; lint, tests and CI.
+Done: launcher window, hotkeys and tray; MCP client; screen vision; selected-text actions; agent orchestrator (Claude Code / Codex jobs with progress and diff); streaming chat with switchable providers and fallbacks; push-to-talk and streamed voice; PC, browser and desktop-app control with confirmations; project awareness across PCs; work awareness (git, Claude Code, Codex); memory and reminders; Settings for AI keys, tasks, assistant persona, work and memory; three app languages (core messages included); Windows installer; lint, tests and CI.

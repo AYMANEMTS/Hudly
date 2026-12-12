@@ -9,10 +9,13 @@ import type {
   ProviderHealth,
   ReplyUsage,
   SearchResult,
+  SelectedText,
+  SelectionAction,
   ServerMessage,
   SessionSummary,
   UsageReport,
 } from "../shared/protocol";
+import { SELECTION_ACTIONS } from "../shared/protocol";
 import { usageLine, UsageSettings } from "./UsageSettings";
 import { History } from "./History";
 import { matchScore } from "../shared/match";
@@ -26,7 +29,7 @@ import { McpSettings } from "./McpSettings";
 import { AgentPaths, Agents } from "./Agents";
 import { I18n, loadUiLang, saveUiLang, STRINGS, type UiLang, UI_LANGS } from "./i18n";
 import { SpeechPlayer } from "./audio";
-import { connectCore, hideWindow, onVoiceHotkey, setWindowHeight, showWindow } from "./core";
+import { connectCore, hideWindow, onSelectionHotkey, onVoiceHotkey, setWindowHeight, showWindow } from "./core";
 import { Recorder } from "./voice";
 import { Answer } from "./markdown";
 import "./App.css";
@@ -43,6 +46,10 @@ interface ChatMessage {
   role: "user" | "assistant";
   text: string;
   tools: string[];
+  /** Question about text selected in another app: the start of that text, shown under it. */
+  quote?: string;
+  /** Answer that can replace the selection in that window (Fix, Translate, Reply and follow-ups). */
+  pasteTo?: number;
   /** Pictures a tool sent to the AI (screen vision). Not saved: they stay in this window only. */
   images?: { jpeg: string; caption: string }[];
   confirms?: Confirmation[];
@@ -155,6 +162,28 @@ const ScreenIcon = () => (
     <path d="M9 20h6M12 16.5V20" />
   </Icon>
 );
+/** An answer to paste back: a lone code block loses its fences (Fix on code answers in one block). */
+function pasteable(text: string): string {
+  const fenced = /^```[^\n]*\n([\s\S]*?)\n?```\s*$/.exec(text.trim());
+  return fenced && !fenced[1].includes("```") ? fenced[1] : text.trim();
+}
+
+// Selected-text actions: explain (a question bubble), fix (a check), translate (two letters), reply (an arrow).
+const SelectionIcon = ({ action }: { action: SelectionAction }) => (
+  <Icon>
+    {action === "explain" && (
+      <>
+        <path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-7l-4 3v-3H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z" />
+        <path d="M10.2 9.3a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.3M12 14.2v.1" />
+      </>
+    )}
+    {action === "fix" && <path d="M5 12.5l4.5 4.5L19 7.5" />}
+    {action === "translate" && (
+      <path d="M4 6h8M8 4v2M5.5 6c.5 3 2.6 5.3 5.5 6.5M10.5 6c-.6 3.3-2.8 5.8-6 7M12 20l4-9 4 9M13.4 17h5.2" />
+    )}
+    {action === "reply" && <path d="M10 7l-5 5 5 5M5 12h9a5 5 0 0 1 5 5v1" />}
+  </Icon>
+);
 const AgentIcon = () => (
   <Icon>
     <path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" />
@@ -193,6 +222,13 @@ export default function App() {
   const [info, setInfo] = useState<ReadyInfo | null>(null);
   const [input, setInput] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  // Selection hotkey: the text copied from another app, waiting for an action or a question.
+  const [selection, setSelection] = useState<(SelectedText & { hwnd: number }) | null>(null);
+  const selectionSeq = useRef(0);
+  const selectionHwnd = useRef(0);
+  // The window a Fix / Translate / Reply chat can paste its answers into (until New chat).
+  const pasteTarget = useRef<number | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showLog, setShowLog] = useState(false);
   // Past chats: the list is loaded when the History view opens and as the user types a filter.
   const [showHistory, setShowHistory] = useState(false);
@@ -251,7 +287,7 @@ export default function App() {
   const feedRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // Latest values for callbacks registered once (voice hotkey).
-  const live = useRef({ sessionId, busy: false, vox, provider: "", providerLabel: "" });
+  const live = useRef({ sessionId, busy: false, vox, provider: "", providerLabel: "", selectionHotkey: "" });
 
   const busy = messages.find((m) => m.streaming);
   const name = info?.assistantName ?? "Hudly";
@@ -261,6 +297,7 @@ export default function App() {
     vox,
     provider: info?.provider ?? "",
     providerLabel: info?.providers.find((p) => p.id === info.provider)?.label ?? "",
+    selectionHotkey: info?.selectionHotkey ?? "",
   };
 
   const toggleVox = () => {
@@ -362,6 +399,35 @@ export default function App() {
           break;
         case "tool":
           patch(msg.id, (m) => ({ ...m, tools: [...m.tools, msg.name] }));
+          break;
+        case "selection": {
+          if (msg.reqId !== selectionSeq.current) break;
+          showWindow();
+          const text = msg.text.trim() ? msg.text : "";
+          if (msg.error) setNotice(msg.error);
+          else if (!text) setNotice(tRef.current.noSelection(live.current.selectionHotkey));
+          else {
+            setNotice(null);
+            setSelection({ text, app: msg.app, hwnd: selectionHwnd.current });
+            // A fresh chat for the selection (unless an answer is still coming).
+            if (!live.current.busy) {
+              setChat({ messages: [], sessionId: null });
+              pasteTarget.current = null;
+            }
+            setShowAgents(false);
+            setShowLog(false);
+            setShowHistory(false);
+            setShowSettings(false);
+            setSelected(0);
+            inputRef.current?.focus();
+          }
+          break;
+        }
+        case "pasted":
+          if (!msg.ok) {
+            showWindow();
+            setNotice(msg.message ?? "");
+          }
           break;
         case "image":
           patch(msg.id, (m) => ({ ...m, images: [...(m.images ?? []), { jpeg: msg.jpeg, caption: msg.caption }] }));
@@ -477,7 +543,8 @@ export default function App() {
   // --- persistence, scroll, window ------------------------------------------
   useEffect(() => {
     // Screenshots are not kept on disk: they can show anything.
-    const light = messages.map((m) => (m.images ? { ...m, images: undefined } : m));
+    // Window handles mean nothing after a restart (and could point at another window).
+    const light = messages.map((m) => (m.images || m.pasteTo ? { ...m, images: undefined, pasteTo: undefined } : m));
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ messages: light, sessionId }));
     feedRef.current?.scrollTo({ top: feedRef.current.scrollHeight });
   }, [messages, sessionId, showLog]);
@@ -527,7 +594,7 @@ export default function App() {
   }, []);
 
   // --- sending --------------------------------------------------------------
-  const startTurn = (userText: string, voice: boolean) => {
+  const startTurn = (userText: string, voice: boolean, extra?: { quote?: string; pasteTo?: number }) => {
     player.current.stop();
     setShowSettings(false);
     // A new question is answered in the chat, which may need a confirmation card.
@@ -538,19 +605,27 @@ export default function App() {
       ...c,
       messages: [
         ...c.messages,
-        { id: `${id}-u`, role: "user", text: userText, tools: [], voice },
-        { id, role: "assistant", text: "", tools: [], streaming: true, hold },
+        { id: `${id}-u`, role: "user", text: userText, tools: [], voice, quote: extra?.quote },
+        { id, role: "assistant", text: "", tools: [], streaming: true, hold, pasteTo: extra?.pasteTo },
       ],
     }));
     return id;
   };
 
-  const send = (text: string) => {
+  const send = (text: string, action?: SelectionAction) => {
     const trimmed = text.trim();
-    if (!trimmed || busy) return;
-    const id = startTurn(trimmed, false);
+    if ((!trimmed && !action) || busy) return;
+    // Text selected in another app goes with this message (then the card closes); answers that
+    // rewrite it can be pasted back in its place, and so can the follow-ups in this chat.
+    const sel = selection ? { text: selection.text, app: selection.app, action } : undefined;
+    if (selection && action && action !== "explain") pasteTarget.current = selection.hwnd;
+    const id = startTurn(trimmed || (action ? t.selection[action] : ""), false, {
+      quote: sel ? sel.text.slice(0, 300) : undefined,
+      pasteTo: pasteTarget.current ?? undefined,
+    });
     setInput("");
-    if (!core.current?.send({ type: "chat", id, text: trimmed, sessionId, speak: vox })) {
+    setSelection(null);
+    if (!core.current?.send({ type: "chat", id, text: trimmed, sessionId, speak: vox, selection: sel })) {
       patch(id, (m) => ({ ...m, streaming: false, error: t.offline }));
     }
   };
@@ -586,6 +661,33 @@ export default function App() {
     }
   }, [patch]);
 
+  // Selection hotkey: the core copies the selected text from the window that was in front; the
+  // window shows itself when the answer ("selection") comes back.
+  useEffect(
+    () =>
+      onSelectionHotkey((hwnd) => {
+        selectionHwnd.current = hwnd;
+        const reqId = ++selectionSeq.current;
+        if (!core.current?.send({ type: "grabSelection", reqId, hwnd })) {
+          showWindow();
+          setNotice(tRef.current.offline);
+        }
+      }),
+    [],
+  );
+
+  const pasteBack = (m: ChatMessage) => {
+    if (!m.pasteTo) return;
+    hideWindow(); // the app gets the focus back, then the core pastes into it
+    sendCore({ type: "pasteText", hwnd: m.pasteTo, text: pasteable(m.text) });
+  };
+  const copyAnswer = (m: ChatMessage) => {
+    void navigator.clipboard.writeText(pasteable(m.text)).then(() => {
+      setCopiedId(m.id);
+      setTimeout(() => setCopiedId((c) => (c === m.id ? null : c)), 1500);
+    });
+  };
+
   useEffect(
     () => onVoiceHotkey((action) => void (action === "start" ? startRecording() : stopRecording())),
     [startRecording, stopRecording],
@@ -601,6 +703,8 @@ export default function App() {
     if (busy) return;
     player.current.stop();
     setChat({ messages: [], sessionId: null });
+    setSelection(null);
+    pasteTarget.current = null;
     setShowAgents(false);
     setShowLog(false);
     setShowHistory(false);
@@ -669,8 +773,15 @@ export default function App() {
     setShowSettings((v) => !v);
   };
 
+  // With selected text, the home menu is what to do with it (Ctrl+1…4).
+  const selectionMenu: MenuItem[] = SELECTION_ACTIONS.map((a, i) => ({
+    label: t.selection[a],
+    icon: <SelectionIcon action={a} />,
+    keys: String(i + 1),
+    run: () => send("", a),
+  }));
   // Home menu: quick questions plus the panels. Ctrl+1…6 or arrows + Enter.
-  const menu: MenuItem[] = [
+  const homeMenu: MenuItem[] = [
     { label: t.menu.projects, icon: <FolderIcon />, keys: "1", run: () => send(t.ask.projects) },
     { label: t.menu.apps, icon: <AppsIcon />, keys: "2", run: () => send(t.ask.apps) },
     { label: t.menu.system, icon: <ChipIcon />, keys: "3", run: () => send(t.ask.system) },
@@ -681,6 +792,7 @@ export default function App() {
     { label: t.menu.history, icon: <HistoryIcon />, keys: "L", run: toggleLog },
     { label: t.menu.settings, icon: <GearIcon />, keys: ",", run: toggleSettings },
   ];
+  const menu = selection ? selectionMenu : homeMenu;
 
   // First run (or the active AI lost its key): nothing can answer, so go straight to Settings → AI.
   const setupNeeded = info !== null && !info.providers.find((p) => p.id === info.provider)?.ready;
@@ -725,7 +837,8 @@ export default function App() {
 
   // --- launcher -------------------------------------------------------------
   const query = input.trim();
-  const launcherOn = query !== "" && (view === "home" || view === "chat") && !busy;
+  // With selected text, typing is a question about it: no app or project results.
+  const launcherOn = query !== "" && (view === "home" || view === "chat") && !busy && !selection;
   useEffect(() => {
     setLaunchSel(0);
     const seq = ++searchSeq.current;
@@ -780,7 +893,10 @@ export default function App() {
         else if (showAgents) setShowAgents(false);
         else if (showHistory) setShowHistory(false);
         else if (showLog) setShowLog(false);
-        else hideWindow();
+        else {
+          setSelection(null);
+          hideWindow();
+        }
       } else if (e.ctrlKey && k === "n") {
         e.preventDefault();
         newChat();
@@ -795,7 +911,7 @@ export default function App() {
         toggleSettings();
       } else if (e.ctrlKey && /^[1-6]$/.test(k)) {
         e.preventDefault();
-        menu[Number(k) - 1].run();
+        menu[Number(k) - 1]?.run();
       } else if (view === "home" && !input && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
         e.preventDefault();
         setSelected((s) => (s + (e.key === "ArrowDown" ? 1 : menu.length - 1)) % menu.length);
@@ -814,7 +930,14 @@ export default function App() {
     m.role === "user" ? (
       <div key={m.id} className="q">
         {m.voice && <MicIcon />}
-        <span>{m.text || <span className="muted">{t.transcribing}</span>}</span>
+        <span>
+          {m.text || <span className="muted">{t.transcribing}</span>}
+          {m.quote && (
+            <span className="quote" dir="auto">
+              {m.quote}
+            </span>
+          )}
+        </span>
       </div>
     ) : (
       <div key={m.id} className="a">
@@ -862,6 +985,16 @@ export default function App() {
             {usageLine(m.usage, t.tokensWord)}
           </div>
         )}
+        {m.text && !m.streaming && !m.hold && m.pasteTo !== undefined && (
+          <div className="answer-actions">
+            <button className="pill" onClick={() => pasteBack(m)} title={t.pasteHint}>
+              {t.paste}
+            </button>
+            <button className="pill" onClick={() => copyAnswer(m)}>
+              {copiedId === m.id ? t.copied : t.copy}
+            </button>
+          </div>
+        )}
         {m.error && <div className="error">{m.error}</div>}
       </div>
     );
@@ -879,7 +1012,7 @@ export default function App() {
               ref={inputRef}
               value={input}
               rows={1}
-              placeholder={view === "history" ? t.searchChats : t.askPlaceholder(name)}
+              placeholder={view === "history" ? t.searchChats : selection ? t.askSelection : t.askPlaceholder(name)}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
                 if (view === "history" && sessions?.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
@@ -950,7 +1083,21 @@ export default function App() {
             />
           )}
 
-          {view === "home" && !showLauncher && (
+          {selection && (
+            <div className="selection-card">
+              <div className="selection-head">
+                <span>{t.selectedIn(selection.app)}</span>
+                <button onClick={() => setSelection(null)} title={t.dropSelection} aria-label={t.dropSelection}>
+                  ✕
+                </button>
+              </div>
+              <div className="selection-text" dir="auto">
+                {selection.text.length > 600 ? `${selection.text.slice(0, 600)}…` : selection.text}
+              </div>
+            </div>
+          )}
+
+          {(view === "home" || selection) && !showLauncher && (
             <div className="menu">
               {menu.map((item, i) => (
                 <button

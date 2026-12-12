@@ -58,6 +58,9 @@ const en = {
   pricesInvalid: "Prices must be numbers in USD per 1M tokens.",
   // agents (Claude Code / Codex)
   seeOff: "Screen vision is off. Turn it on in Settings → Tasks → See.",
+  selectionFailed: (why: string) => `Could not read the selected text: ${why}`,
+  pasteClosed: "That window is closed, so there is nowhere to paste.",
+  pasteFailed: (why: string) => `Could not paste: ${why}`,
   seeNoProvider: (name: S) => `See: ${name} can't read images here. Pick a model in Settings → Tasks → See.`,
   seeFailed: (model: S) =>
     `The model ${model} could not read the picture (it may not accept images; pick a vision model in Settings → Tasks → See)`,
@@ -184,6 +187,9 @@ const fr: Messages = {
   backupMustBeCompatible: "Seule une IA compatible OpenAI peut servir de secours.",
   pricesInvalid: "Les prix doivent être des nombres en USD pour 1M de tokens.",
   seeOff: "La vision de l'écran est désactivée. Active-la dans Réglages → Tâches → Voir.",
+  selectionFailed: (why: string) => `Impossible de lire le texte sélectionné : ${why}`,
+  pasteClosed: "Cette fenêtre est fermée, il n'y a plus où coller.",
+  pasteFailed: (why: string) => `Impossible de coller : ${why}`,
   seeNoProvider: (name) =>
     `Voir : ${name} ne peut pas lire d'images ici. Choisis un modèle dans Réglages → Tâches → Voir.`,
   seeFailed: (model) =>
@@ -307,6 +313,9 @@ const ar: Messages = {
   backupMustBeCompatible: "لا يمكن أن يكون الاحتياطي إلا ذكاءً متوافقًا مع OpenAI.",
   pricesInvalid: "يجب أن تكون الأسعار أرقامًا بالدولار لكل مليون توكن.",
   seeOff: "رؤية الشاشة متوقفة. فعّلها في الإعدادات ← المهام ← الرؤية.",
+  selectionFailed: (why: string) => `تعذّرت قراءة النص المحدد: ${why}`,
+  pasteClosed: "تلك النافذة مغلقة، فلا مكان للصق.",
+  pasteFailed: (why: string) => `تعذّر اللصق: ${why}`,
   seeNoProvider: (name) => `الرؤية: لا يستطيع ${name} قراءة الصور هنا. اختر نموذجًا في الإعدادات ← المهام ← الرؤية.`,
   seeFailed: (model) =>
     `لم يستطع النموذج ${model} قراءة الصورة (ربما لا يقبل الصور؛ اختر نموذج رؤية في الإعدادات ← المهام ← الرؤية)`,

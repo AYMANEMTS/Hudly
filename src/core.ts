@@ -50,6 +50,18 @@ export function onVoiceHotkey(handler: (action: "start" | "stop") => void): () =
   return () => void unlisten.then((f) => f());
 }
 
+/** Selection hotkey: the window that was in front, whose selected text the core should copy. */
+export function onSelectionHotkey(handler: (hwnd: number) => void): () => void {
+  if (!isTauri()) {
+    // Browser-only dev: no global hotkey, so tests fire this event with a window handle.
+    const fire = (e: Event) => handler((e as CustomEvent<number>).detail);
+    window.addEventListener("hudly:selection", fire);
+    return () => window.removeEventListener("hudly:selection", fire);
+  }
+  const unlisten = listen<number>("selection", (e) => handler(e.payload));
+  return () => void unlisten.then((f) => f());
+}
+
 type Status = "connecting" | "online" | "offline";
 
 /** WebSocket to the core with automatic reconnect. */

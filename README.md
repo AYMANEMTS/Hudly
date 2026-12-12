@@ -13,6 +13,7 @@ Everything else stays on your machine.
 - **Knows your work.** "What did I do today?", "make my standup", "where am I on the shop API?" Hudly reads your own git commits across all your repos and, if you allow it, your Claude Code and Codex sessions.
 - **Knows your projects.** Finds every git repo on the PC, recognises the same repo on another PC by its remote, and opens it in VS Code, Explorer or a terminal.
 - **Acts on the PC.** Opens apps, files and sites, reads and writes the clipboard, runs PowerShell, drives a real browser, and uses any Windows app through UI Automation.
+- **Works on what you selected.** Select text in any app and press Ctrl+Alt+Space: explain it, fix it, translate it or write a reply, then paste the result back in its place with one click.
 - **Sees your screen.** "What is this error?" Hudly takes a picture of the window you are looking at (never of itself), a vision model reads it, and you get the answer. It asks before each picture and shows you what it sent.
 - **Hands off coding.** "Ask Claude Code to add tests to the shop API": Hudly starts Claude Code or Codex in that project, shows each step live, and when it is done the files it changed and the full diff. It edits files but runs no commands and never commits; you review first.
 - **Uses your other tools.** Connect any MCP server (GitHub, Jira, Slack, databases...) in Settings → MCP, or paste the JSON config a server documents. Hudly asks before each of its actions.
@@ -22,15 +23,16 @@ Everything else stays on your machine.
 
 ## Shortcuts
 
-| Shortcut                 | What                                                             |
-| ------------------------ | ---------------------------------------------------------------- |
-| **Alt+Space**            | Show or hide Hudly                                               |
-| **Hold Alt+Shift+Space** | Talk; release to send. Works from any app                        |
-| **Ctrl+1–5**             | Quick actions: Projects, Applications, System, Clipboard, My day |
-| **Ctrl+L**               | Past chats: search, open and continue one                        |
-| **Ctrl+,**               | Settings                                                         |
-| **Ctrl+N**               | New chat                                                         |
-| **Esc**                  | Stop the voice, cancel a recording, or hide                      |
+| Shortcut                 | What                                                                        |
+| ------------------------ | --------------------------------------------------------------------------- |
+| **Alt+Space**            | Show or hide Hudly                                                          |
+| **Hold Alt+Shift+Space** | Talk; release to send. Works from any app                                   |
+| **Ctrl+Alt+Space**       | Explain, fix, translate or reply to the text selected in any app            |
+| **Ctrl+1–6**             | Quick actions: Projects, Applications, System, Clipboard, My day, My screen |
+| **Ctrl+L**               | Past chats: search, open and continue one                                   |
+| **Ctrl+,**               | Settings                                                                    |
+| **Ctrl+N**               | New chat                                                                    |
+| **Esc**                  | Stop the voice, cancel a recording, or hide                                 |
 
 Hudly lives in the system tray. The hotkeys are set in `hudly.config.json` (restart after changing them).
 

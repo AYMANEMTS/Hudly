@@ -2,8 +2,8 @@
 // sent as JSON over a localhost WebSocket.
 
 export type ClientMessage =
-  /** `speak`: also read the answer aloud (the HUD's VOX switch). */
-  | { type: "chat"; id: string; text: string; sessionId: string | null; speak?: boolean }
+  /** `speak`: also read the answer aloud (the HUD's VOX switch). `selection`: text selected in another app. */
+  | { type: "chat"; id: string; text: string; sessionId: string | null; speak?: boolean; selection?: SelectedText }
   /** A voice message: 16 kHz mono WAV, base64. The core transcribes it, then answers. */
   | { type: "voice"; id: string; audio: string; sessionId: string | null; speak?: boolean }
   | { type: "stop"; id: string }
@@ -78,7 +78,11 @@ export type ClientMessage =
   | { type: "openSession"; id: string }
   | { type: "deleteSession"; id: string }
   /** Launcher: open a result. Projects open in VS Code unless `app` says otherwise. */
-  | { type: "launch"; kind: "project" | "app"; id: string; app?: "vscode" | "explorer" | "terminal" };
+  | { type: "launch"; kind: "project" | "app"; id: string; app?: "vscode" | "explorer" | "terminal" }
+  /** Selection hotkey: copy what is selected in this window (the one in front when it was pressed). */
+  | { type: "grabSelection"; reqId: number; hwnd: number }
+  /** Put this text in place of the selection in that window (the user's Paste button). */
+  | { type: "pasteText"; hwnd: number; text: string };
 
 /** An MCP server added in Settings → MCP, with its live state. Secrets never come back: only names. */
 export interface McpServerInfo {
@@ -255,6 +259,17 @@ export interface WorkSettings {
 
 /** Which language the assistant answers in. "auto" = the language the user wrote in. */
 export type Language = "auto" | "en" | "fr" | "ar" | "darija";
+
+/** What to do with text selected in another app (the selection hotkey). */
+export const SELECTION_ACTIONS = ["explain", "fix", "translate", "reply"] as const;
+export type SelectionAction = (typeof SELECTION_ACTIONS)[number];
+export interface SelectedText {
+  text: string;
+  /** The app it came from (process name). */
+  app: string;
+  /** None: the user typed their own question about it. */
+  action?: SelectionAction;
+}
 export const LANGUAGES: { id: Language; label: string }[] = [
   { id: "auto", label: "Auto" },
   { id: "en", label: "English" },
@@ -333,6 +348,8 @@ export type ServerMessage =
       fallbackProvider: string | null;
       providers: ProviderInfo[];
       voiceHotkey: string | null;
+      /** Copies the selected text in any app and opens the assistant on it. */
+      selectionHotkey: string | null;
       tasks: Tasks;
       persona: Persona;
       work: WorkSettings;
@@ -354,6 +371,9 @@ export type ServerMessage =
   | { type: "agentDiff"; id: string; diff: string }
   /** A picture the assistant looked at during this answer (JPEG, base64), shown small under it. */
   | { type: "image"; id: string; jpeg: string; caption: string }
+  /** Answer to grabSelection; `text` is empty when nothing was selected. */
+  | { type: "selection"; reqId: number; text: string; app: string; error?: string }
+  | { type: "pasted"; ok: boolean; message?: string }
   | { type: "mcpSaved"; reqId: string; ok: boolean; message: string; id?: string }
   /** Part of the spoken answer: MP3 or WAV (base64), played in `seq` order. `audio: null` = nothing to play (end marker or skipped). */
   | { type: "speech"; id: string; seq: number; audio: string | null; last: boolean }

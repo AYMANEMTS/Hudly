@@ -104,6 +104,20 @@ public static class Hudly {
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int max);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int max);
+  [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+  [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr owner);
+  [DllImport("user32.dll")] static extern bool CloseClipboard();
+  [DllImport("user32.dll")] static extern bool EmptyClipboard();
+  [DllImport("user32.dll")] static extern uint EnumClipboardFormats(uint f);
+  [DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint f);
+  [DllImport("user32.dll")] static extern IntPtr SetClipboardData(uint f, IntPtr h);
+  [DllImport("kernel32.dll")] static extern IntPtr GlobalAlloc(uint flags, UIntPtr size);
+  [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr h);
+  [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr h);
+  [DllImport("kernel32.dll")] static extern UIntPtr GlobalSize(IntPtr h);
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
 
   const int Children = 2, Descendants = 4;
   const int P_Rect = 30001, P_Pid = 30002, P_Type = 30003, P_Name = 30005, P_Enabled = 30010, P_Password = 30019,
@@ -422,6 +436,154 @@ public static class Hudly {
         return "OK " + what + " (" + w2 + "x" + h2 + ")\n" + Convert.ToBase64String(ms.ToArray());
       }
     } finally { shot.Dispose(); }
+  }
+
+  // ---- selected text (the selection hotkey) ----
+  // Copy what is selected in the user's app, read it, then put the user's clipboard back.
+
+  // The hotkey's own keys may still be down: Ctrl+Alt held during our Ctrl+C would be another shortcut.
+  static void WaitKeysUp() {
+    int[] keys = { 0x10, 0x11, 0x12, 0x5B, 0x5C };
+    for (int i = 0; i < 80; i++) {
+      bool down = false;
+      foreach (int k in keys) if ((GetAsyncKeyState(k) & 0x8000) != 0) down = true;
+      if (!down) return;
+      Thread.Sleep(25);
+    }
+  }
+
+  static void Chord(byte mod, byte key, bool extended) {
+    uint ext = extended ? 1u : 0u;
+    keybd_event(mod, 0, 0, UIntPtr.Zero);
+    keybd_event(key, 0, ext, UIntPtr.Zero);
+    keybd_event(key, 0, ext | 2u, UIntPtr.Zero);
+    keybd_event(mod, 0, 2u, UIntPtr.Zero);
+  }
+
+  static bool ClipboardChanged(uint before, int ms) {
+    for (int i = 0; i < ms / 20; i++) {
+      if (GetClipboardSequenceNumber() != before) { Thread.Sleep(40); return true; }
+      Thread.Sleep(20);
+    }
+    return false;
+  }
+
+  // The plain Win32 clipboard: .NET's (OLE) one blocks in this helper. Memory formats only; the GDI
+  // handle ones (bitmap, metafile, palette) are rebuilt by Windows from the memory ones (e.g. DIB).
+  static bool OpenClip() {
+    for (int i = 0; i < 20; i++) { if (OpenClipboard(IntPtr.Zero)) return true; Thread.Sleep(25); }
+    return false;
+  }
+
+  static bool IsHandleFormat(uint f) {
+    return f == 2 || f == 3 || f == 9 || f == 14 || f == 0x80 || f == 0x82 || f == 0x83 || f == 0x8E || (f >= 0x300 && f <= 0x3FF);
+  }
+
+  // Every format the clipboard holds (text, picture, files...), so it can be put back as it was.
+  static List<KeyValuePair<uint, byte[]>> SaveClipboard() {
+    var items = new List<KeyValuePair<uint, byte[]>>();
+    if (!OpenClip()) return null;
+    try {
+      uint f = 0;
+      while ((f = EnumClipboardFormats(f)) != 0) {
+        if (IsHandleFormat(f)) continue;
+        IntPtr h = GetClipboardData(f);
+        if (h == IntPtr.Zero) continue;
+        IntPtr p = GlobalLock(h);
+        if (p == IntPtr.Zero) continue;
+        try {
+          var bytes = new byte[(int)GlobalSize(h).ToUInt64()];
+          Marshal.Copy(p, bytes, 0, bytes.Length);
+          items.Add(new KeyValuePair<uint, byte[]>(f, bytes));
+        } finally { GlobalUnlock(h); }
+      }
+    } finally { CloseClipboard(); }
+    return items;
+  }
+
+  static void PutClipboard(List<KeyValuePair<uint, byte[]>> items) {
+    if (!OpenClip()) return;
+    try {
+      EmptyClipboard();
+      foreach (var it in items) {
+        IntPtr h = GlobalAlloc(2, new UIntPtr((uint)Math.Max(it.Value.Length, 1)));
+        IntPtr p = GlobalLock(h);
+        Marshal.Copy(it.Value, 0, p, it.Value.Length);
+        GlobalUnlock(h);
+        SetClipboardData(it.Key, h); // the clipboard owns the memory from here
+      }
+    } finally { CloseClipboard(); }
+  }
+
+  static void RestoreClipboard(List<KeyValuePair<uint, byte[]>> saved) {
+    if (saved != null) PutClipboard(saved);
+  }
+
+  static string ClipboardText() {
+    if (!OpenClip()) return "";
+    try {
+      IntPtr h = GetClipboardData(13); // CF_UNICODETEXT
+      if (h == IntPtr.Zero) return "";
+      IntPtr p = GlobalLock(h);
+      if (p == IntPtr.Zero) return "";
+      try { return Marshal.PtrToStringUni(p); } finally { GlobalUnlock(h); }
+    } finally { CloseClipboard(); }
+  }
+
+  static void SetClipboardText(string text) {
+    var items = new List<KeyValuePair<uint, byte[]>>();
+    items.Add(new KeyValuePair<uint, byte[]>(13, Encoding.Unicode.GetBytes(text + "\0")));
+    PutClipboard(items);
+  }
+
+  // Terminals treat Ctrl+C as "stop the running program", so they only get Ctrl+Insert.
+  static bool IsTerminal(IntPtr h) {
+    var cls = new StringBuilder(100);
+    GetClassName(h, cls, 100);
+    string c = cls.ToString();
+    return c == "ConsoleWindowClass" || c == "CASCADIA_HOSTING_WINDOW_CLASS" || c == "mintty" || c == "VirtualConsoleClass";
+  }
+
+  public static string Selection(long hwnd) {
+    IntPtr h = new IntPtr(hwnd);
+    if (h == IntPtr.Zero || !IsWindow(h)) return "OK ?";
+    uint pid;
+    GetWindowThreadProcessId2(h, out pid);
+    string app = App((int)pid);
+    WaitKeysUp();
+    if (GetForegroundWindow() != h) Focus(h);
+    var saved = SaveClipboard();
+    uint seq = GetClipboardSequenceNumber();
+    // Ctrl+Insert first: the classic copy, understood by most apps and harmless in terminals.
+    Chord(0x11, 0x2D, true);
+    bool copied = ClipboardChanged(seq, 400);
+    if (!copied && !IsTerminal(h)) {
+      seq = GetClipboardSequenceNumber();
+      Chord(0x11, 0x43, false);
+      copied = ClipboardChanged(seq, 600);
+    }
+    string text = "";
+    if (copied) {
+      text = ClipboardText();
+      RestoreClipboard(saved);
+    }
+    return "OK " + app + "\n" + text;
+  }
+
+  // Puts the answer in place of the selection: clipboard, Ctrl+V, then the user's clipboard back.
+  public static string Paste(long hwnd, string text) {
+    IntPtr h = new IntPtr(hwnd);
+    if (h == IntPtr.Zero || !IsWindow(h)) throw new Exception("closed");
+    var saved = SaveClipboard();
+    SetClipboardText(text);
+    WaitKeysUp();
+    Focus(h);
+    if (IsTerminal(h)) Chord(0x10, 0x2D, true); // Shift+Insert
+    else Chord(0x11, 0x56, false);
+    // The app reads the clipboard after the key press; give it time before putting the old one back.
+    Thread.Sleep(700);
+    RestoreClipboard(saved);
+    return "OK";
   }
 
   public static string Keys(string keys) {

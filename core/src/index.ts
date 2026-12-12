@@ -37,7 +37,8 @@ import { chatOpenAICompatible } from "./providers/openai-compatible.ts";
 import { Speaker } from "./speaker.ts";
 import { listenSettings, speakSettings, speechToText, voiceOptions } from "./voice.ts";
 import { type ChatEvent, type ChatRequest, ProviderError } from "./providers/types.ts";
-import { isUiLang, m } from "./messages.ts";
+import { isUiLang, m, messageLang } from "./messages.ts";
+import { grabSelection, pasteText, selectionPrompt, translateTarget } from "./selection.ts";
 import {
   agentDiff,
   clearAgentJobs,
@@ -241,6 +242,7 @@ function readyMessage(): ServerMessage {
     fallbackProvider: config.fallbackProvider ?? null,
     providers,
     voiceHotkey: config.voice?.hotkey ?? null,
+    selectionHotkey: config.selectionHotkey ?? null,
     persona: personaOf(config),
     work: config.work,
     permissions: config.permissions,
@@ -476,7 +478,13 @@ wss.on("connection", (ws, req) => {
     } catch {
       return;
     }
-    if (msg.type === "chat") void runChat(ws, msg.id, { text: msg.text }, msg.sessionId, msg.speak ?? false);
+    if (msg.type === "chat") {
+      // Text selected in another app goes in the message itself, so follow-ups ("shorter") still see it.
+      const text = msg.selection
+        ? selectionPrompt(msg.selection, msg.text, translateTarget(loadConfig().language ?? "auto", messageLang()))
+        : msg.text;
+      void runChat(ws, msg.id, { text }, msg.sessionId, msg.speak ?? false);
+    }
     // Talking to the assistant gets a spoken answer unless the HUD is muted.
     else if (msg.type === "voice") void runChat(ws, msg.id, { audio: msg.audio }, msg.sessionId, msg.speak ?? true);
     else if (msg.type === "stop") running.get(msg.id)?.abort();
@@ -582,6 +590,18 @@ wss.on("connection", (ws, req) => {
             if (r.code !== 0) fail(m().couldNotOpen(app.name, r.output));
           });
       }
+    } else if (msg.type === "grabSelection") {
+      // The user's own hotkey: no permission check (the AI cannot call this).
+      grabSelection(msg.hwnd).then(
+        (sel) => send(ws, { type: "selection", reqId: msg.reqId, ...sel }),
+        (err) =>
+          send(ws, { type: "selection", reqId: msg.reqId, text: "", app: "", error: String(err?.message ?? err) }),
+      );
+    } else if (msg.type === "pasteText") {
+      pasteText(msg.hwnd, msg.text).then(
+        () => send(ws, { type: "pasted", ok: true }),
+        (err) => send(ws, { type: "pasted", ok: false, message: String(err?.message ?? err) }),
+      );
     } else if (msg.type === "getAudit") {
       send(ws, { type: "audit", entries: listAudit() });
     } else if (msg.type === "getAgents") {
