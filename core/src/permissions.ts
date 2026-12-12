@@ -38,6 +38,10 @@ const GROUP_OF: Record<string, ToolGroup> = {
   update_memory: "memory",
   forget: "memory",
   recall: "memory",
+  agent_run: "agents",
+  // Reading or stopping a job changes no code.
+  agent_status: "work",
+  agent_stop: "work",
 };
 
 export const DEFAULT_PERMISSIONS: Permissions = {
@@ -51,6 +55,8 @@ export const DEFAULT_PERMISSIONS: Permissions = {
   projects: "allow",
   work: "allow",
   memory: "allow",
+  // An agent edits code: the user reads the task before it starts.
+  agents: "ask",
   // Third-party servers can do anything: confirm each call until the user trusts them.
   mcp: "ask",
 };

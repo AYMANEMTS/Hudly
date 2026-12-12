@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type {
+  AgentKind,
   Language,
   PermissionLevel,
   Permissions,
@@ -128,6 +129,8 @@ interface UserSettings {
   work?: Partial<WorkSettings>;
   /** Settings → Permissions: only the groups the user changed. */
   permissions?: Partial<Record<ToolGroup, PermissionLevel>>;
+  /** Settings → Work: paths to Claude Code / Codex set by hand (else they are looked for). */
+  agentPaths?: Partial<Record<AgentKind, string>>;
   /** Settings → MCP: servers whose tools the assistant can use. */
   mcp?: Record<string, McpServerConfig>;
 }
@@ -145,6 +148,18 @@ export interface McpServerConfig {
   url?: string;
   envNames?: string[];
   keyId?: string;
+}
+
+export function loadAgentPaths(): Partial<Record<AgentKind, string>> {
+  return loadUserSettings().agentPaths ?? {};
+}
+
+export function saveAgentPath(agent: AgentKind, path: string | null): void {
+  const user = loadUserSettings();
+  const paths = { ...user.agentPaths };
+  if (path?.trim()) paths[agent] = path.trim();
+  else delete paths[agent];
+  saveUserSettings({ ...user, agentPaths: paths });
 }
 
 export function loadMcpServers(): Record<string, McpServerConfig> {

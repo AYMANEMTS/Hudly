@@ -963,3 +963,131 @@ textarea::placeholder {
   width: 100%;
   box-sizing: border-box;
 }
+
+/* Agents view (Ctrl+J): Claude Code / Codex jobs. */
+.agents {
+  padding: 6px 12px 10px;
+  max-height: 560px;
+  overflow-y: auto;
+}
+.agents-note {
+  margin: 4px 0 10px;
+}
+.agent-job {
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.agent-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 13px;
+}
+.health-dot.busy {
+  background: #60a5fa;
+  animation: agent-pulse 1.2s ease-in-out infinite;
+}
+@keyframes agent-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.agent-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-meta {
+  flex: none;
+  font-size: 11px;
+  color: var(--dim);
+}
+.agent-task {
+  margin: 4px 0 6px;
+  font-size: 12.5px;
+  color: var(--dim);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.agent-steps {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--faint);
+  text-align: start;
+}
+.agent-steps > div:last-child {
+  color: var(--ink);
+}
+.agent-steps > div,
+.agent-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-summary {
+  margin: 6px 0;
+  font-size: 13px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.agent-error {
+  margin: 6px 0;
+}
+.agent-files {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  text-align: start;
+}
+.agent-file {
+  display: flex;
+  gap: 8px;
+}
+.agent-path {
+  flex: 1;
+  min-width: 0;
+}
+.agent-file .add,
+.diff .add {
+  color: #4ade80;
+}
+.agent-file .del,
+.diff .del {
+  color: #f87171;
+}
+.agents .form-actions {
+  margin-top: 6px;
+}
+.agent-loading {
+  font-size: 12px;
+}
+.diff {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  max-height: 320px;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: start;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.35);
+}
+.diff > div {
+  white-space: pre;
+}
+.diff .file {
+  color: var(--ink);
+  font-weight: 600;
+  margin-top: 6px;
+}
+.diff .hunk {
+  color: #60a5fa;
+}

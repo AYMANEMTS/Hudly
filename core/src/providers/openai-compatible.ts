@@ -23,6 +23,7 @@ const BUILT_IN: Tool[] = [
   ...PC_TOOLS,
   ...BROWSER_TOOLS,
   ...DESKTOP_TOOLS,
+  ...AGENT_TOOLS,
 ];
 
 /** Built-in tools plus those of every connected MCP server (they change as servers come and go). */
@@ -30,6 +31,7 @@ const allTools = (): Tool[] => [...BUILT_IN, ...mcpTools()];
 import { type ChatEvent, type ChatRequest, friendlyError, ProviderError } from "./types.ts";
 import { m } from "../messages.ts";
 import { mcpTools } from "../mcp.ts";
+import { AGENT_TOOLS } from "../tools/agents.ts";
 
 type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 type ToolSpec = OpenAI.Chat.Completions.ChatCompletionTool;
@@ -301,7 +303,10 @@ export async function* chatOpenAICompatible(p: OpenAICompatibleProvider, req: Ch
         if (level === "deny") {
           result = `NOT RUN: the user turned off this kind of action in Settings → Permissions. Tell the user plainly; do not try another way.`;
           log("denied");
-        } else if (level === "ask" && !(await ctx.confirm(tool.label(parsed.args), detail || tool.name))) {
+        } else if (
+          level === "ask" &&
+          !(await ctx.confirm(tool.label(parsed.args), tool.confirmDetail?.(parsed.args) || detail || tool.name))
+        ) {
           result = "NOT RUN: the user refused. Tell the user plainly that you did not do it.";
           log("refused");
         } else {

@@ -178,11 +178,22 @@ Principles:
   - The prompt tells the assistant to reuse an already-open window instead of opening a new copy.
 
 - **Permissions and audit log** (`permissions.ts`, `audit.ts`, `src/PermissionSettings.tsx`):
-  - Tools are in 10 groups (`TOOL_GROUPS` in `shared/protocol.ts`): files, apps, clipboard, powershell, browser, desktop, projects, work, memory, mcp. Each is `allow`, `ask` or `deny`, saved in `settings.json` `permissions` (only the groups the user changed); protocol `setPermission`, `ready.permissions`.
+  - Tools are in 11 groups (`TOOL_GROUPS` in `shared/protocol.ts`): files, apps, clipboard, powershell, browser, desktop, projects, work, memory, agents, mcp. Each is `allow`, `ask` or `deny`, saved in `settings.json` `permissions` (only the groups the user changed); protocol `setPermission`, `ready.permissions`.
   - allow: the tool runs as before (its own risky-action checks still ask). ask: `ctx.confirm` before every call. deny: the tool spec is not sent to the model, and a call is answered "NOT RUN".
   - PowerShell is ask or deny only (`levelsFor`); `resolvePermissions` drops any other value.
   - Every call that reaches a tool is logged to `%APPDATA%/Hudly/audit.jsonl` (`logAction`): time, tool, group, a 160-char argument summary, and the outcome (done / refused / denied / error). A refusal inside the tool counts, through a wrapped `ctx.confirm`. Trimmed to 2000 lines at start. Protocol `getAudit` / `clearAudit` → `audit {entries}`.
   - A new tool must be added to `GROUP_OF` in `permissions.ts`, or it is always allowed. MCP tools (`mcp__*`) are in the `mcp` group, which asks by default.
+
+### Agent orchestrator (`core/src/agents.ts`, `core/src/tools/agents.ts`, `src/Agents.tsx`)
+
+- The assistant hands a coding task to Claude Code or Codex in one of the user's projects with `agent_run {agent?, project, env?, task}`. The project is resolved by `resolveCheckout` (shared with `open_project`), so the folder always comes from the registry, never from the model. The `agents` group asks by default and the confirmation card shows the whole task (`Tool.confirmDetail`). `agent_status` and `agent_stop` are in the `work` group.
+- **Finding the agents** (`findAgents`, cached a minute): the path set in Settings → Work (`settings.json` `agentPaths`, protocol `setAgentPath`), else `where.exe`, `~/.local/bin`, `%APPDATA%/npm/*.cmd`, and for Claude the copy the Claude desktop app keeps in `%LOCALAPPDATA%/Claude-Data/*/claude-code/<version>/<build>/claude.exe`. That copy is not signed in for headless use ("Not logged in"); a CLI the user signed in to works.
+- **Running:** `claude -p --output-format stream-json --verbose --permission-mode acceptEdits` or `codex exec --json --sandbox workspace-write --skip-git-repo-check -`, in the checkout, in the background. The task goes through **stdin**, never the command line. acceptEdits lets Claude edit files while Bash is refused without a prompt; Codex's sandbox does the same. Nothing is ever committed. A `.cmd` agent (npm) starts through `cmd.exe /d /s /c ""path" flags"` (fixed flags only). The env is the user's minus `HUDLY_*`. One job per folder; 30 min limit; Stop kills the process tree (`taskkill /T`).
+- **Progress:** `parseClaude` / `parseCodex` turn each JSON line into a short step ("Edit App.tsx", "Run: pnpm test") and the final answer, cost and error. Both Codex event shapes are read (`item.*` and the older `{msg}`). Updates are broadcast at most every 300 ms (`agents {jobs, found}`).
+- **Diff:** before and after, `snapshot` writes the working tree (tracked + new files, .gitignore respected) as a git tree through a **throwaway index** (`GIT_INDEX_FILE`), and `treeDiff` compares the two (`--numstat` + full diff, cut at 300 KB). The user's own index, stash and branches are never touched, and changes the user had before the job do not show up as the agent's.
+- Jobs (last 20, with steps, files and diff) are saved in `%APPDATA%/Hudly/agents.json`; a job that was running when the core stopped shows as stopped. Protocol: `getAgents`, `stopAgent`, `getAgentDiff {id}` → `agentDiff {id, diff}`, `clearAgents`.
+- **UI:** the Agents view (Ctrl+J, a home menu row and a footer button) shows each job with its live steps and timer, Stop, then its answer, the changed files (+/-) and the diff (Show / Copy). It opens by itself when a job starts, and the window comes up when one ends. Sending a new message goes back to the chat.
+- Tests use a fake agent, `core/test/fixtures/fake-agent.mjs`, which prints Claude Code-style JSON and edits files in a temp repo.
 
 ### MCP client (`core/src/mcp.ts`, `src/McpSettings.tsx`)
 
@@ -378,4 +389,4 @@ VITE_CORE_PORT=4799 pnpm exec vite --port 1430 --strictPort --bypass-lock
 
 ## 5. Status and roadmap
 
-Done: launcher window, hotkeys and tray; MCP client; streaming chat with switchable providers and fallbacks; push-to-talk and streamed voice; PC, browser and desktop-app control with confirmations; project awareness across PCs; work awareness (git, Claude Code, Codex); memory and reminders; Settings for AI keys, tasks, assistant persona, work and memory; three app languages (core messages included); Windows installer; lint, tests and CI.
+Done: launcher window, hotkeys and tray; MCP client; agent orchestrator (Claude Code / Codex jobs with progress and diff); streaming chat with switchable providers and fallbacks; push-to-talk and streamed voice; PC, browser and desktop-app control with confirmations; project awareness across PCs; work awareness (git, Claude Code, Codex); memory and reminders; Settings for AI keys, tasks, assistant persona, work and memory; three app languages (core messages included); Windows installer; lint, tests and CI.

@@ -12,6 +12,7 @@ import {
   apiKeyFor,
   providerReady,
   setActiveProvider,
+  saveAgentPath,
   loadUiLang,
   setUiLang,
   setFallbackProvider,
@@ -37,6 +38,16 @@ import { Speaker } from "./speaker.ts";
 import { listenSettings, speakSettings, speechToText, voiceOptions } from "./voice.ts";
 import { type ChatEvent, type ChatRequest, ProviderError } from "./providers/types.ts";
 import { isUiLang, m } from "./messages.ts";
+import {
+  agentDiff,
+  clearAgentJobs,
+  findAgents,
+  forgetAgentCache,
+  listAgentJobs,
+  onAgentsChange,
+  stopAgentJob,
+  stopAllAgents,
+} from "./agents.ts";
 import {
   connectMcp,
   importMcp,
@@ -426,15 +437,22 @@ async function runChat(
 // Every change (a tool in a chat, or Settings) reaches all open windows.
 onMemoryChange((items) => broadcast({ type: "memory", items }));
 onMcpChange(() => broadcast({ type: "mcp", servers: mcpStatus() }));
+onAgentsChange(() => broadcast(agentsMessage()));
 trimAudit();
 loadUiLang();
 // The app list takes ~1.5 s to read: do it now, so the first search is instant.
 void refreshApps();
 // MCP servers start in the background; their tools join as each one is ready.
 startMcp();
-for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => void stopMcp().finally(() => process.exit(0)));
+for (const sig of ["SIGINT", "SIGTERM"] as const)
+  process.on(sig, () => {
+    stopAllAgents();
+    void stopMcp().finally(() => process.exit(0));
+  });
 
 const wss = new WebSocketServer({ host: "127.0.0.1", port, maxPayload: 32 * 1024 * 1024 });
+
+const agentsMessage = (): ServerMessage => ({ type: "agents", jobs: listAgentJobs(), found: findAgents() });
 
 function broadcast(msg: ServerMessage): void {
   for (const client of wss.clients) send(client, msg);
@@ -564,6 +582,18 @@ wss.on("connection", (ws, req) => {
       }
     } else if (msg.type === "getAudit") {
       send(ws, { type: "audit", entries: listAudit() });
+    } else if (msg.type === "getAgents") {
+      send(ws, agentsMessage());
+    } else if (msg.type === "stopAgent") {
+      stopAgentJob(msg.id);
+    } else if (msg.type === "getAgentDiff") {
+      send(ws, { type: "agentDiff", id: msg.id, diff: agentDiff(msg.id) });
+    } else if (msg.type === "clearAgents") {
+      clearAgentJobs();
+    } else if (msg.type === "setAgentPath") {
+      saveAgentPath(msg.agent, msg.path);
+      forgetAgentCache();
+      broadcast(agentsMessage());
     } else if (msg.type === "getMcp") {
       send(ws, { type: "mcp", servers: mcpStatus() });
     } else if (msg.type === "saveMcp" || msg.type === "importMcp") {

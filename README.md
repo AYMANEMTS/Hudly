@@ -13,6 +13,7 @@ Everything else stays on your machine.
 - **Knows your work.** "What did I do today?", "make my standup", "where am I on the shop API?" Hudly reads your own git commits across all your repos and, if you allow it, your Claude Code and Codex sessions.
 - **Knows your projects.** Finds every git repo on the PC, recognises the same repo on another PC by its remote, and opens it in VS Code, Explorer or a terminal.
 - **Acts on the PC.** Opens apps, files and sites, reads and writes the clipboard, runs PowerShell, drives a real browser, and uses any Windows app through UI Automation.
+- **Hands off coding.** "Ask Claude Code to add tests to the shop API": Hudly starts Claude Code or Codex in that project, shows each step live, and when it is done the files it changed and the full diff. It edits files but runs no commands and never commits; you review first.
 - **Uses your other tools.** Connect any MCP server (GitHub, Jira, Slack, databases...) in Settings → MCP, or paste the JSON config a server documents. Hudly asks before each of its actions.
 - **Remembers.** Facts, preferences and reminders ("remind me tomorrow at 10 to send the invoice") stay between chats. You see and delete everything in Settings → Memory.
 - **Asks first.** Anything risky (PowerShell, sending, deleting, paying, closing a window) waits for your OK. Passwords and keys are never typed or stored by the assistant.
@@ -65,7 +66,7 @@ The first run compiles the Rust side, which takes a few minutes. Hudly then open
 | **Assistant**   | Its name, your name, one line about you, personality, extra wishes, and the answer language                                                                     |
 | **Voice**       | Voice, speed and pitch                                                                                                                                          |
 | **MCP**         | Servers whose tools the assistant can use: a command on this PC or a URL. Tokens are encrypted; each action asks first by default                               |
-| **Work**        | Whether Hudly may read your Claude Code and Codex history (off by default; git is always used)                                                                  |
+| **Work**        | Whether Hudly may read your Claude Code and Codex history (off by default; git is always used), and where Claude Code and Codex are if not found by themselves  |
 | **Memory**      | Everything Hudly remembers, with a delete button for each item                                                                                                  |
 | **Permissions** | Allow, ask or block each kind of action, and the log of every action taken                                                                                      |
 | **Usage**       | Tokens per model for today, 7 and 30 days, and the cost when the AI reports it or you set the price                                                             |
@@ -81,6 +82,7 @@ Everything Hudly writes stays in `%APPDATA%\Hudly`:
 | `memory.json`        | What the assistant remembers                                                           |
 | `sessions/`          | Chat history                                                                           |
 | `audit.jsonl`        | Log of every action the assistant took or tried                                        |
+| `agents.json`        | The last 20 coding tasks given to Claude Code / Codex: steps, answer and diff          |
 | `usage.json`         | Token counts per day and model, and the prices you set (no chat text)                  |
 | `projects.json`      | Your projects: name, git remote, aliases, stack. Copy it to another PC to keep aliases |
 | `profile.local.json` | This PC: `profile`, `projectRoots` (where to look for repos) and where each repo is    |

@@ -1,5 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type {
+  AgentJobInfo,
+  AgentKind,
   AuditEntry,
   ClientMessage,
   McpServerInfo,
@@ -21,6 +23,7 @@ import { AssistantSettings } from "./AssistantSettings";
 import { dueLabel, MemorySettings } from "./MemorySettings";
 import { PermissionSettings } from "./PermissionSettings";
 import { McpSettings } from "./McpSettings";
+import { AgentPaths, Agents } from "./Agents";
 import { I18n, loadUiLang, saveUiLang, STRINGS, type UiLang, UI_LANGS } from "./i18n";
 import { SpeechPlayer } from "./audio";
 import { connectCore, hideWindow, onVoiceHotkey, setWindowHeight, showWindow } from "./core";
@@ -144,6 +147,11 @@ const CalendarIcon = () => (
   </Icon>
 );
 
+const AgentIcon = () => (
+  <Icon>
+    <path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" />
+  </Icon>
+);
 const HistoryIcon = () => (
   <Icon>
     <path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5" />
@@ -192,6 +200,12 @@ export default function App() {
   const [audit, setAudit] = useState<AuditEntry[] | null>(null);
   const [usage, setUsage] = useState<UsageReport | null>(null);
   const [mcp, setMcp] = useState<McpServerInfo[]>([]);
+  // Agents view (Ctrl+J): Claude Code / Codex jobs, and the diffs fetched so far.
+  const [showAgents, setShowAgents] = useState(false);
+  const [agentJobs, setAgentJobs] = useState<AgentJobInfo[]>([]);
+  const [agentsFound, setAgentsFound] = useState<Record<AgentKind, string | null> | null>(null);
+  const [agentDiffs, setAgentDiffs] = useState<Record<string, string>>({});
+  const agentStates = useRef<Record<string, string>>({});
   // Can each AI be reached? Checked once at start (to warn early) and whenever Settings opens.
   const [health, setHealth] = useState<Record<string, ProviderHealth>>({});
   const startupCheck = useRef(true);
@@ -328,6 +342,7 @@ export default function App() {
           // Connected (or settings changed): make sure the memory list is current.
           core.current?.send({ type: "getMemory" });
           core.current?.send({ type: "getMcp" });
+          core.current?.send({ type: "getAgents" });
           player.current.pitch = msg.voice?.pitch ?? 1;
           break;
         case "transcript":
@@ -378,6 +393,26 @@ export default function App() {
           break;
         case "mcp":
           setMcp(msg.servers);
+          break;
+        case "agents": {
+          // A job that just started shows the Agents view; one that just ended brings the window up.
+          const before = agentStates.current;
+          const started = msg.jobs.some((j) => j.state === "running" && !before[j.id]);
+          const ended = msg.jobs.some((j) => j.state !== "running" && before[j.id] === "running");
+          agentStates.current = Object.fromEntries(msg.jobs.map((j) => [j.id, j.state]));
+          setAgentJobs(msg.jobs);
+          setAgentsFound(msg.found);
+          if (started) {
+            setShowSettings(false);
+            setShowHistory(false);
+            setShowLog(false);
+            setShowAgents(true);
+          }
+          if (ended) showWindow();
+          break;
+        }
+        case "agentDiff":
+          setAgentDiffs((d) => ({ ...d, [msg.id]: msg.diff }));
           break;
         case "audit":
           setAudit(msg.entries);
@@ -482,6 +517,8 @@ export default function App() {
   const startTurn = (userText: string, voice: boolean) => {
     player.current.stop();
     setShowSettings(false);
+    // A new question is answered in the chat, which may need a confirmation card.
+    setShowAgents(false);
     const id = crypto.randomUUID();
     const hold = live.current.vox;
     setChat((c) => ({
@@ -551,6 +588,7 @@ export default function App() {
     if (busy) return;
     player.current.stop();
     setChat({ messages: [], sessionId: null });
+    setShowAgents(false);
     setShowLog(false);
     setShowHistory(false);
     setShowSettings(false);
@@ -596,7 +634,14 @@ export default function App() {
     core.current?.send({ type: "say", id: `test-${Date.now()}`, text: t.testSentence(name) });
   };
 
+  const toggleAgents = () => {
+    setShowSettings(false);
+    setShowLog(false);
+    setShowHistory(false);
+    setShowAgents((v) => !v);
+  };
   const toggleLog = () => {
+    setShowAgents(false);
     setShowSettings(false);
     setShowLog(false);
     setInput("");
@@ -605,6 +650,7 @@ export default function App() {
     setShowHistory((v) => !v);
   };
   const toggleSettings = () => {
+    setShowAgents(false);
     setShowLog(false);
     setShowHistory(false);
     setShowSettings((v) => !v);
@@ -617,6 +663,7 @@ export default function App() {
     { label: t.menu.system, icon: <ChipIcon />, keys: "3", run: () => send(t.ask.system) },
     { label: t.menu.clipboard, icon: <ClipIcon />, keys: "4", run: () => send(t.ask.clipboard) },
     { label: t.menu.today, icon: <CalendarIcon />, keys: "5", run: () => send(t.ask.today) },
+    { label: t.menu.agents, icon: <AgentIcon />, keys: "J", run: toggleAgents },
     { label: t.menu.history, icon: <HistoryIcon />, keys: "L", run: toggleLog },
     { label: t.menu.settings, icon: <GearIcon />, keys: ",", run: toggleSettings },
   ];
@@ -626,13 +673,15 @@ export default function App() {
   const view =
     showSettings || setupNeeded
       ? "settings"
-      : showHistory
-        ? "history"
-        : showLog
-          ? "log"
-          : messages.length
-            ? "chat"
-            : "home";
+      : showAgents
+        ? "agents"
+        : showHistory
+          ? "history"
+          : showLog
+            ? "log"
+            : messages.length
+              ? "chat"
+              : "home";
 
   // --- history --------------------------------------------------------------
   // The search bar filters the list while History is open.
@@ -714,6 +763,7 @@ export default function App() {
           setRecording(false);
         } else if (player.current.speaking) player.current.stop();
         else if (showSettings) setShowSettings(false);
+        else if (showAgents) setShowAgents(false);
         else if (showHistory) setShowHistory(false);
         else if (showLog) setShowLog(false);
         else hideWindow();
@@ -723,6 +773,9 @@ export default function App() {
       } else if (e.ctrlKey && k === "l") {
         e.preventDefault();
         toggleLog();
+      } else if (e.ctrlKey && k === "j") {
+        e.preventDefault();
+        toggleAgents();
       } else if (e.ctrlKey && k === ",") {
         e.preventDefault();
         toggleSettings();
@@ -897,6 +950,8 @@ export default function App() {
             </div>
           )}
 
+          {view === "agents" && <Agents jobs={agentJobs} found={agentsFound} diffs={agentDiffs} send={sendCore} />}
+
           {view === "history" && (
             <History
               items={sessions}
@@ -959,6 +1014,7 @@ export default function App() {
                       ))}
                     </div>
                     <div className="hint">{t.agentSessionsHint}</div>
+                    <AgentPaths found={agentsFound} send={sendCore} />
                   </div>
                   <McpSettings servers={mcp} ask={ask} send={sendCore} />
                   <MemorySettings items={memory} lang={uiLang} send={sendCore} />
@@ -1017,6 +1073,9 @@ export default function App() {
             </button>
             {view !== "home" && (
               <>
+                <button className={`foot-btn ${showAgents ? "on" : ""}`} onClick={toggleAgents} title={t.agentsTip}>
+                  <AgentIcon />
+                </button>
                 <button className={`foot-btn ${showHistory ? "on" : ""}`} onClick={toggleLog} title={t.historyTip}>
                   <HistoryIcon />
                 </button>

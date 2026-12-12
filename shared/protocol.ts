@@ -31,6 +31,13 @@ export type ClientMessage =
       /** Tried in order when the main model fails (up to 3). */
       fallbackModels?: string[];
     }
+  /** Agents view. Answered with "agents"; the full diff of a job with "agentDiff". */
+  | { type: "getAgents" }
+  | { type: "stopAgent"; id: string }
+  | { type: "getAgentDiff"; id: string }
+  | { type: "clearAgents" }
+  /** Settings → Work: where Claude Code / Codex is, when it is not found by itself (null = find it). */
+  | { type: "setAgentPath"; agent: AgentKind; path: string | null }
   /** Settings → MCP. Answered with "mcp" (and "mcpSaved" for save/import). */
   | { type: "getMcp" }
   | { type: "saveMcp"; reqId: string; id?: string; name: string; command?: string; url?: string; secret?: string }
@@ -89,6 +96,41 @@ export interface McpServerInfo {
   state: "off" | "connecting" | "ready" | "error";
   message?: string;
   tools: string[];
+}
+
+/** Coding agents Hudly can hand a task to (2.2). */
+export const AGENT_KINDS = ["claude", "codex"] as const;
+export type AgentKind = (typeof AGENT_KINDS)[number];
+
+export interface AgentStep {
+  at: string;
+  text: string;
+}
+
+/** A file the job changed, from git: lines added and removed (-1 for a binary file). */
+export interface AgentFile {
+  path: string;
+  added: number;
+  removed: number;
+}
+
+/** A coding task running (or run) by Claude Code or Codex in one of the user's projects. */
+export interface AgentJobInfo {
+  id: string;
+  agent: AgentKind;
+  project: string;
+  path: string;
+  task: string;
+  state: "running" | "done" | "failed" | "stopped";
+  startedAt: string;
+  endedAt?: string;
+  /** Last steps (tool uses, short notes), newest last. */
+  steps: AgentStep[];
+  /** The agent's final answer. */
+  summary?: string;
+  error?: string;
+  files: AgentFile[];
+  cost?: number;
 }
 
 /** Languages of the app itself (menus, errors, status lines). The answer language is separate. */
@@ -165,6 +207,7 @@ export const TOOL_GROUPS = [
   "projects",
   "work",
   "memory",
+  "agents",
   "mcp",
 ] as const;
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
@@ -304,6 +347,8 @@ export type ServerMessage =
   | { type: "usage"; report: UsageReport }
   | { type: "health"; results: Record<string, ProviderHealth> }
   | { type: "mcp"; servers: McpServerInfo[] }
+  | { type: "agents"; jobs: AgentJobInfo[]; found: Record<AgentKind, string | null> }
+  | { type: "agentDiff"; id: string; diff: string }
   | { type: "mcpSaved"; reqId: string; ok: boolean; message: string; id?: string }
   /** Part of the spoken answer: MP3 or WAV (base64), played in `seq` order. `audio: null` = nothing to play (end marker or skipped). */
   | { type: "speech"; id: string; seq: number; audio: string | null; last: boolean }

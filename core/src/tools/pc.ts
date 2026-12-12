@@ -20,6 +20,8 @@ export interface Tool {
   parameters: Record<string, unknown>;
   /** Short status line shown in the chat while it runs. */
   label(args: Record<string, unknown>): string;
+  /** What the confirmation card shows when the user must approve the call (default: a short argument summary). */
+  confirmDetail?(args: Record<string, unknown>): string;
   run(args: Record<string, unknown>, ctx: ToolContext): Promise<string>;
 }
 

@@ -42,6 +42,32 @@ function describeChoice(projects: LocalProject[]): string {
   return projects.map((p) => `${p.id} (${p.checkouts.map((c) => c.env ?? c.path).join(", ")})`).join("; ");
 }
 
+/**
+ * The one checkout a request points to, or the question to ask back (no match, several projects,
+ * or a dev and a prod copy). Paths only ever come from the registry, never from the model.
+ */
+export function resolveCheckout(project: string, env?: string): { id: string; path: string } | string {
+  const matches = findProjects(project);
+  if (matches.length === 0) {
+    const ids = projectsOnThisPC()
+      .map((p) => p.id)
+      .join(", ");
+    return `No project matches "${project}". Projects on this PC: ${ids || "none (call scan_projects)"}.`;
+  }
+  if (matches.length > 1) return `Several projects match: ${describeChoice(matches)}. Ask the user which one.`;
+
+  const found = matches[0];
+  let copies: Checkout[] = found.checkouts;
+  if (env) copies = copies.filter((c) => c.env === env);
+  if (copies.length === 0) {
+    return `${found.id} has no ${env} copy on this PC. Copies: ${found.checkouts.map((c) => `${c.env ?? "?"}: ${c.path}`).join(" | ")}`;
+  }
+  if (copies.length > 1) {
+    return `${found.id} exists ${copies.length} times on this PC: ${copies.map((c) => `${c.env ?? "?"}: ${c.path}`).join(" | ")}. Ask the user which one (dev or prod).`;
+  }
+  return { id: found.id, path: copies[0].path };
+}
+
 export const PROJECT_TOOLS: Tool[] = [
   {
     name: "list_projects",
@@ -87,28 +113,12 @@ export const PROJECT_TOOLS: Tool[] = [
     },
     label: (a) => m().tools.openProject(`${a.project}${a.env ? ` (${a.env})` : ""}`, String(a.app ?? "vscode")),
     async run(args, ctx) {
-      const matches = findProjects(String(args.project ?? ""));
-      if (matches.length === 0) {
-        const ids = projectsOnThisPC()
-          .map((p) => p.id)
-          .join(", ");
-        return `No project matches "${args.project}". Projects on this PC: ${ids || "none (call scan_projects)"}.`;
-      }
-      if (matches.length > 1) return `Several projects match: ${describeChoice(matches)}. Ask the user which one.`;
-
-      const project = matches[0];
-      let copies: Checkout[] = project.checkouts;
-      if (args.env) copies = copies.filter((c) => c.env === args.env);
-      if (copies.length === 0) {
-        return `${project.id} has no ${args.env} copy on this PC. Copies: ${project.checkouts.map((c) => `${c.env ?? "?"}: ${c.path}`).join(" | ")}`;
-      }
-      if (copies.length > 1) {
-        return `${project.id} exists ${copies.length} times on this PC: ${copies.map((c) => `${c.env ?? "?"}: ${c.path}`).join(" | ")}. Ask the user which one (dev or prod).`;
-      }
+      const target = resolveCheckout(String(args.project ?? ""), args.env ? String(args.env) : undefined);
+      if (typeof target === "string") return target;
 
       const app = String(args.app ?? "vscode");
-      const { code, output } = await launch(app, copies[0].path, ctx.signal);
-      return code === 0 ? `Opened ${project.id} (${copies[0].path}) in ${app}.` : `Could not open it: ${output}`;
+      const { code, output } = await launch(app, target.path, ctx.signal);
+      return code === 0 ? `Opened ${target.id} (${target.path}) in ${app}.` : `Could not open it: ${output}`;
     },
   },
   {
