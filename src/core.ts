@@ -1,4 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -27,6 +28,12 @@ export function showWindow(): void {
   if (!isTauri()) return;
   const w = getCurrentWindow();
   void w.show().then(() => w.setFocus());
+}
+
+/** Opens a link in the user's default browser (a new tab in browser-only dev). */
+export function openLink(url: string): void {
+  if (isTauri()) void openUrl(url);
+  else window.open(url, "_blank", "noopener,noreferrer");
 }
 
 export const WINDOW_WIDTH = 520;

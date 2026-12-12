@@ -369,6 +369,11 @@ textarea::placeholder {
 .md a {
   color: #8cc8ff;
 }
+/* Images in answers are never loaded: their description stands in. */
+.md-img {
+  color: rgba(255, 255, 255, 0.55);
+  font-style: italic;
+}
 .md code {
   font-family: var(--mono);
   font-size: 12.5px;

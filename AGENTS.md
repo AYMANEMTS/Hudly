@@ -257,7 +257,7 @@ Principles:
     - log: the whole open chat.
     - settings (Ctrl+,): providers, voice pills, Pitch/Speed ±, Test.
   - Panel footer: status hint or model, the voice on/mute toggle, and (outside home) History, Settings, New.
-  - Messages are rendered with react-markdown and remark-gfm. Confirmation cards show Confirmer / Rfed.
+  - Messages are rendered with react-markdown and remark-gfm (`src/markdown.tsx`). Answers are untrusted: links open in the default browser (`openLink`, http/https/mailto only, `shared/links.ts`), images are never loaded (their alt text shows), since an image URL could carry chat text to any server. Confirmation cards show Confirmer / Rfed.
   - The window height follows the content (ResizeObserver → `setWindowHeight`, max 640), so the empty space never blocks clicks on the desktop.
   - Chat is saved in localStorage under `hudly.chat.v2`; VOX under `hudly.vox`.
 - **Status light colors:** standby green, thinking/working blue, speaking gold, listening/alert red, offline gray. It grows with the voice level (`--lvl`).
@@ -359,6 +359,9 @@ VITE_CORE_PORT=4799 pnpm exec vite --port 1430 --strictPort --bypass-lock
   - Keys typed in Settings are DPAPI-encrypted in `keys.json`; dev-only env keys stay in `core/.env`. Never print or commit them.
   - `run_powershell` must always confirm.
   - The WS server listens on 127.0.0.1 only and requires a token.
+  - **CSP** (`src-tauri/tauri.conf.json` `app.security`): only the app's own scripts and styles, `connect-src` = Tauri IPC + `ws://127.0.0.1:*`, no frames, objects, workers or forms. `devCsp` adds Vite's inline styles and HMR socket. Add a source only when a feature needs it, and say why.
+  - **Navigation guard** (`navigation_guard` in `lib.rs`): the window may only show the app (`tauri://localhost`, `http://tauri.localhost`, and the Vite dev URL in debug). Anything else is refused, so a link can never turn the always-on-top window into a web page.
+  - `SECURITY.md` holds the reporting process and the threat model; update it when a protection changes.
 - **Code style:** small focused modules, comments that explain _why_, short user-facing strings, and every UI string in `src/i18n.ts` and every core message in `core/src/messages.ts`, in all three languages.
 - **Commits:** [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary` in lowercase, e.g. `feat(mcp): add MCP client`, `fix(memory): read reminder times as local`. One feature per branch and pull request.
 

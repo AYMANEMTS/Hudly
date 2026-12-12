@@ -132,6 +132,10 @@ pnpm.cmd installer
 
 This makes `src-tauri/target/release/bundle/nsis/Hudly_<version>_x64-setup.exe`. It carries its own Node and installs for the current user, with no admin rights.
 
+## Security
+
+See [SECURITY.md](SECURITY.md) for what Hudly protects, its limits, and how to report a vulnerability privately.
+
 ## License
 
 [MIT](LICENSE)

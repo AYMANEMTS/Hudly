@@ -115,6 +115,34 @@ fn toggle(app: &AppHandle) {
     }
 }
 
+/// The window only ever shows the app itself. A link in an answer must never load a web page
+/// inside it (that page would sit in a trusted, always-on-top window): links open in the
+/// user's browser from the UI instead, and any other navigation is refused here.
+fn is_app_url(url: &tauri::Url) -> bool {
+    match url.scheme() {
+        "tauri" => url.host_str() == Some("localhost"),
+        "http" | "https" => {
+            matches!(url.host_str(), Some("tauri.localhost"))
+                || (cfg!(debug_assertions)
+                    && url.host_str() == Some("localhost")
+                    && url.port() == Some(1420))
+        }
+        _ => false,
+    }
+}
+
+fn navigation_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("navigation-guard")
+        .on_navigation(|_, url| {
+            let ok = is_app_url(url);
+            if !ok {
+                eprintln!("[hudly] blocked navigation to {url}");
+            }
+            ok
+        })
+        .build()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let config = load_config();
@@ -127,6 +155,7 @@ pub fn run() {
     let hide_on_blur = config.hide_on_blur;
 
     let app = tauri::Builder::default()
+        .plugin(navigation_guard())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(info)
@@ -209,4 +238,23 @@ pub fn run() {
             let _ = child.kill();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_app_url;
+
+    fn ok(u: &str) -> bool {
+        is_app_url(&u.parse().unwrap())
+    }
+
+    #[test]
+    fn only_the_app_itself_may_load() {
+        assert!(ok("tauri://localhost/index.html"));
+        assert!(ok("http://tauri.localhost/"));
+        assert!(!ok("https://example.com/"));
+        assert!(!ok("http://tauri.localhost.evil.com/"));
+        assert!(!ok("file:///C:/Windows/win.ini"));
+        assert!(!ok("http://localhost:8080/"));
+    }
 }

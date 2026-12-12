@@ -1,6 +1,4 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import type {
   AuditEntry,
   ClientMessage,
@@ -25,6 +23,7 @@ import { I18n, loadUiLang, saveUiLang, STRINGS, type UiLang, UI_LANGS } from "./
 import { SpeechPlayer } from "./audio";
 import { connectCore, hideWindow, onVoiceHotkey, setWindowHeight, showWindow } from "./core";
 import { Recorder } from "./voice";
+import { Answer } from "./markdown";
 import "./App.css";
 
 interface Confirmation {
@@ -767,7 +766,7 @@ export default function App() {
         {m.text && m.hold && <div className="dots" aria-label={t.preparingVoice} />}
         {m.text && !m.hold && (
           <div className="md">
-            <Markdown remarkPlugins={[remarkGfm]}>{m.text}</Markdown>
+            <Answer text={m.text} />
             {m.streaming && <span className="caret" />}
           </div>
         )}
