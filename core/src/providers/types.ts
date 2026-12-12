@@ -1,4 +1,5 @@
 import type { Permissions, ReplyUsage } from "../../../shared/protocol.ts";
+import { m } from "../messages.ts";
 
 export type ChatEvent =
   | { type: "text"; text: string }
@@ -24,7 +25,7 @@ export class ProviderError extends Error {}
 
 export function friendlyError(text: string): string {
   if (/not logged in|\/login|invalid.*api.?key|incorrect api key|unauthorized|\b401\b/i.test(text)) {
-    return "The API key was refused. Check it in Settings → AI.";
+    return m().keyRefused;
   }
   return text;
 }

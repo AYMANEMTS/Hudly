@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Checkout, findProjects, type LocalProject, projectsOnThisPC, scanProjects } from "../projects.ts";
 import { powershell, type Tool } from "./pc.ts";
+import { m } from "../messages.ts";
 
 const psQuote = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
@@ -47,7 +48,7 @@ export const PROJECT_TOOLS: Tool[] = [
     description:
       "List the user's code projects on this PC: id, stack, aliases, notes, and each local copy (path, dev/prod, current git branch).",
     parameters: { type: "object", properties: {}, additionalProperties: false },
-    label: () => "Listing your projects",
+    label: () => m().tools.listProjects,
     async run() {
       const list = projectsOnThisPC();
       if (!list.length) return "No projects on this PC yet. Call scan_projects.";
@@ -84,7 +85,7 @@ export const PROJECT_TOOLS: Tool[] = [
       required: ["project"],
       additionalProperties: false,
     },
-    label: (a) => `Opening ${a.project}${a.env ? ` (${a.env})` : ""} in ${a.app ?? "vscode"}`,
+    label: (a) => m().tools.openProject(`${a.project}${a.env ? ` (${a.env})` : ""}`, String(a.app ?? "vscode")),
     async run(args, ctx) {
       const matches = findProjects(String(args.project ?? ""));
       if (matches.length === 0) {
@@ -115,7 +116,7 @@ export const PROJECT_TOOLS: Tool[] = [
     description:
       "Look again for git projects in this PC's project folders (projectRoots in profile.local.json). Use when a project the user mentions is missing.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
-    label: () => "Scanning for projects",
+    label: () => m().tools.scanProjects,
     async run() {
       const { found, added } = await scanProjects();
       return `Found ${found} repos. ${added.length ? `New: ${added.join(", ")}.` : "No new project."}`;

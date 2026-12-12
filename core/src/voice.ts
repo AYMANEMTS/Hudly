@@ -7,6 +7,7 @@ import OpenAI, { toFile } from "openai";
 import { apiKeyFor, type AppConfig, type OpenAICompatibleProvider, providerReady } from "./config.ts";
 import { desktop, ps } from "./desktop/desktop.ts";
 import { ProviderError, friendlyError } from "./providers/types.ts";
+import { m } from "./messages.ts";
 
 /** Voice input: which provider model turns speech into text (Settings → Tasks → Listen). */
 export interface ListenSettings {
@@ -24,9 +25,8 @@ export const OPENAI_VOICES = ["alloy", "ash", "ballad", "coral", "echo", "fable"
 
 function voiceProvider(config: AppConfig, id: string, job: string): OpenAICompatibleProvider {
   const p = config.providers[id];
-  if (!p || p.type !== "openai-compatible")
-    throw new ProviderError(`${job}: "${id}" can't do voice. Pick another one in Settings → Tasks.`);
-  if (!providerReady(p)) throw new ProviderError(`${job}: ${p.label ?? id} has no key. Add it in Settings → AI.`);
+  if (!p || p.type !== "openai-compatible") throw new ProviderError(m().cantDoVoice(job, id));
+  if (!providerReady(p)) throw new ProviderError(m().jobNoKey(job, p.label ?? id));
   return p;
 }
 
@@ -34,7 +34,7 @@ function voiceProvider(config: AppConfig, id: string, job: string): OpenAICompat
 export function listenSettings(config: AppConfig): ListenSettings | null {
   const c = config.tasks.listen;
   if (c === "off") return null;
-  return { provider: voiceProvider(config, c.provider, "Listening"), model: c.model };
+  return { provider: voiceProvider(config, c.provider, m().listening), model: c.model };
 }
 
 /** Voices to offer for the current speak choice. */
@@ -55,7 +55,7 @@ export function speakSettings(config: AppConfig): SpeakSettings | null {
   const options = voiceOptions(config);
   const wanted = config.voice?.ttsVoice;
   const voice = wanted && options.includes(wanted) ? wanted : (options[0] ?? "alloy");
-  return { kind: "api", provider: voiceProvider(config, c.provider, "Speaking"), model: c.model, voice, speed };
+  return { kind: "api", provider: voiceProvider(config, c.provider, m().speaking), model: c.model, voice, speed };
 }
 
 function client(p: OpenAICompatibleProvider): OpenAI {
@@ -80,7 +80,7 @@ export async function speechToText(v: ListenSettings, wavBase64: string, signal:
   } catch (err) {
     if (signal.aborted) throw err;
     // No transcription endpoint (404): ask a chat model that understands audio instead.
-    if (!(err instanceof OpenAI.APIError && err.status === 404)) fail("Could not understand the voice message", err);
+    if (!(err instanceof OpenAI.APIError && err.status === 404)) fail(m().voiceNotUnderstood, err);
   }
   try {
     const res = await api.chat.completions.create(
@@ -106,7 +106,7 @@ export async function speechToText(v: ListenSettings, wavBase64: string, signal:
     return (res.choices[0]?.message?.content ?? "").trim();
   } catch (err) {
     if (signal.aborted) throw err;
-    return fail("Could not understand the voice message", err);
+    return fail(m().voiceNotUnderstood, err);
   }
 }
 
@@ -178,8 +178,7 @@ async function windowsSpeech(text: string, speed: number): Promise<string> {
 
 /** Text → audio (base64): MP3 from a provider, or WAV from Windows. */
 export async function textToSpeech(v: SpeakSettings, text: string, signal: AbortSignal): Promise<string> {
-  if (v.kind === "windows")
-    return windowsSpeech(text, v.speed).catch((err: unknown) => fail("Could not speak the answer", err));
+  if (v.kind === "windows") return windowsSpeech(text, v.speed).catch((err: unknown) => fail(m().voiceNotSpoken, err));
   const api = client(v.provider);
   try {
     const res = await api.audio.speech.create(
@@ -191,6 +190,6 @@ export async function textToSpeech(v: SpeakSettings, text: string, signal: Abort
     return bytes.toString("base64");
   } catch (err) {
     if (signal.aborted) throw err;
-    return fail("Could not speak the answer", err);
+    return fail(m().voiceNotSpoken, err);
   }
 }

@@ -25,6 +25,7 @@ const ALL_TOOLS: Tool[] = [
   ...DESKTOP_TOOLS,
 ];
 import { type ChatEvent, type ChatRequest, friendlyError, ProviderError } from "./types.ts";
+import { m } from "../messages.ts";
 
 type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 type ToolSpec = OpenAI.Chat.Completions.ChatCompletionTool;
@@ -72,7 +73,7 @@ export function describe(err: unknown, p: Pick<OpenAICompatibleProvider, "baseUr
   if (err instanceof OpenAI.APIConnectionError && !(err instanceof OpenAI.APIConnectionTimeoutError)) {
     const why = unreachableReason(err.cause ?? err, false);
     return {
-      message: `Can't reach ${p.label ?? "the AI"} at ${p.baseUrl}: ${why} Is the server running?`,
+      message: m().cantReach(p.label ?? m().theAi, p.baseUrl, why),
       fatal: true,
     };
   }
@@ -145,10 +146,7 @@ async function* streamTurn(
       const prev = queue[i - 1];
       yield {
         type: "tool",
-        name:
-          prev.model === model
-            ? `${model} can't use tools, answering without them`
-            : `${prev.model} busy, trying ${model}`,
+        name: prev.model === model ? m().noToolsRetry(model) : m().busyTrying(prev.model, model),
       };
       await sleep(300, undefined, { signal });
     }
@@ -204,7 +202,7 @@ async function* streamTurn(
     } catch (err) {
       if (signal.aborted) throw err;
       const { message, fatal } = attempt.signal.aborted
-        ? { message: "No answer in time.", fatal: false }
+        ? { message: m().noAnswerInTime, fatal: false }
         : describe(err, p);
       // Half an answer already shown, or a bad key: trying again would not help.
       if (text || fatal) throw new ProviderError(friendlyError(message));
@@ -229,7 +227,7 @@ async function* streamTurn(
     return { text, calls: realCalls, model: usedModel, usage };
   }
 
-  throw new ProviderError(`No model answered.\n${[...new Set(failures)].map((f) => `- ${f}`).join("\n")}`);
+  throw new ProviderError(`${m().noModelAnswered}\n${[...new Set(failures)].map((f) => `- ${f}`).join("\n")}`);
 }
 
 async function runTool(
@@ -324,10 +322,10 @@ export async function* chatOpenAICompatible(p: OpenAICompatibleProvider, req: Ch
       messages.push({ role: "tool", tool_call_id: call.id, content: truncate(result ?? "") });
     }
 
-    if (round === MAX_ROUNDS - 1 && !reply) reply = "Wslt l limite dyal l khatawat. 3awed sowlni b tari9a khra.";
+    if (round === MAX_ROUNDS - 1 && !reply) reply = m().stepLimit;
   }
 
-  if (!reply.trim()) throw new ProviderError("The model used its tools but did not write an answer. 3awed sowl.");
+  if (!reply.trim()) throw new ProviderError(m().toolsNoAnswer);
   saveHistory(sessionId, [...history, { role: "user", content: req.text }, { role: "assistant", content: reply }]);
   yield { type: "done", sessionId, model: usedModel, ...(usage ? { usage } : {}) };
 }

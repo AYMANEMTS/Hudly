@@ -9,8 +9,11 @@ import {
   loadSecrets,
   personaOf,
   type ProviderConfig,
+  apiKeyFor,
   providerReady,
   setActiveProvider,
+  loadUiLang,
+  setUiLang,
   setFallbackProvider,
   setPersona,
   setPermission,
@@ -33,6 +36,7 @@ import { chatOpenAICompatible } from "./providers/openai-compatible.ts";
 import { Speaker } from "./speaker.ts";
 import { listenSettings, speakSettings, speechToText, voiceOptions } from "./voice.ts";
 import { type ChatEvent, type ChatRequest, ProviderError } from "./providers/types.ts";
+import { isUiLang, m } from "./messages.ts";
 
 loadSecrets();
 // Keys typed in Settings, decrypted once into memory.
@@ -176,9 +180,7 @@ async function* runProvider(p: ProviderConfig, req: ChatRequest): AsyncGenerator
     case "claude-agent": {
       // Loaded only when used: the installed app does not ship the Claude Agent SDK.
       const { chatClaudeAgent } = await import("./providers/claude-agent.ts").catch(() => {
-        throw new ProviderError(
-          "Claude Agent is not available in this build. Connect Claude with an API key in Settings → AI.",
-        );
+        throw new ProviderError(m().noClaudeAgent);
       });
       return yield* chatClaudeAgent(p, req);
     }
@@ -194,6 +196,7 @@ function readyMessage(): ServerMessage {
     type: p.type,
     model: p.model,
     ready: providerReady(p),
+    hasKey: Boolean(apiKeyFor(p)),
     custom: mine.has(id),
     baseUrl: p.type === "openai-compatible" ? p.baseUrl : undefined,
     fallbackModels: p.type === "openai-compatible" ? (p.fallbackModels ?? []) : [],
@@ -251,10 +254,10 @@ function send(ws: WebSocket, msg: ServerMessage): void {
 }
 
 function errorText(err: unknown, aborted: boolean): string {
-  if (aborted) return "Stopped.";
+  if (aborted) return m().stopped;
   if (err instanceof ProviderError) return err.message;
   console.error("[core]", err);
-  return `Unexpected error: ${err instanceof Error ? err.message : String(err)}`;
+  return m().unexpected(err instanceof Error ? err.message : String(err));
 }
 
 /** Added when the user spoke: short answers that sound right read aloud. */
@@ -274,7 +277,7 @@ function spokenStyle(lang: Language): string {
 /** Reads a whole text aloud (the HUD's voice test). */
 async function speak(ws: WebSocket, id: string, config: AppConfig, text: string, signal: AbortSignal) {
   const voice = speakSettings(config);
-  if (!voice) throw new ProviderError("The voice is off. Pick one in Settings → Tasks → Speak.");
+  if (!voice) throw new ProviderError(m().speakOff);
   const speaker = new Speaker(id, voice, (m) => send(ws, m), signal);
   speaker.feed(text);
   await speaker.finish();
@@ -295,17 +298,16 @@ async function runChat(
     const config = loadConfig();
     const providerId = config.provider;
     const provider = config.providers[providerId];
-    if (!provider) throw new ProviderError("No AI connected yet. Open Settings → AI and connect one.");
-    if (!providerReady(provider))
-      throw new ProviderError(`${provider.label ?? providerId} has no key. Add it in Settings → AI.`);
+    if (!provider) throw new ProviderError(m().noAi);
+    if (!providerReady(provider)) throw new ProviderError(m().noKey(provider.label ?? providerId));
 
     let text: string;
     const spoken = "audio" in input;
     if ("audio" in input) {
       const listen = listenSettings(config);
-      if (!listen) throw new ProviderError("Voice input is off. Pick a model in Settings → Tasks → Listen, or type.");
+      if (!listen) throw new ProviderError(m().listenOff);
       text = await speechToText(listen, input.audio, abort.signal);
-      if (!text) throw new ProviderError("Ma sme3t walo. 3awed 9rreb l micro.");
+      if (!text) throw new ProviderError(m().heardNothing);
       send(ws, { type: "transcript", id, text });
     } else {
       text = input.text;
@@ -386,7 +388,7 @@ async function runChat(
       send(ws, {
         type: "tool",
         id,
-        name: `${provider.label ?? providerId} failed, switching to ${backup.label ?? config.fallbackProvider}`,
+        name: m().switching(provider.label ?? providerId, backup.label ?? config.fallbackProvider),
       });
       await relay(runProvider(backup, request));
     }
@@ -403,6 +405,7 @@ async function runChat(
 // Every change (a tool in a chat, or Settings) reaches all open windows.
 onMemoryChange((items) => broadcast({ type: "memory", items }));
 trimAudit();
+loadUiLang();
 // The app list takes ~1.5 s to read: do it now, so the first search is instant.
 void refreshApps();
 
@@ -482,6 +485,8 @@ wss.on("connection", (ws, req) => {
       }
     } else if (msg.type === "search") {
       send(ws, { type: "searchResults", reqId: msg.reqId, results: searchLocal(msg.query) });
+    } else if (msg.type === "setUiLang") {
+      if (isUiLang(msg.lang)) setUiLang(msg.lang);
     } else if (msg.type === "checkHealth") {
       void checkHealth().then((results) => send(ws, { type: "health", results }));
     } else if (msg.type === "setFallbackProvider") {
@@ -515,21 +520,21 @@ wss.on("connection", (ws, req) => {
       const signal = AbortSignal.timeout(20_000);
       if (msg.kind === "project") {
         const path = projectPath(msg.id);
-        if (!path) fail("That project is not on this PC any more.");
+        if (!path) fail(m().projectGone);
         else
           void launch(msg.app ?? "vscode", path, signal).then((r) => {
-            if (r.code !== 0) fail(`Could not open it: ${r.output}`);
+            if (r.code !== 0) fail(m().couldNotOpen(path, r.output));
           });
       } else {
         const app = appById(msg.id);
-        if (!app) fail("That app was not found.");
+        if (!app) fail(m().appGone);
         else
           void powershell(
             `Start-Process -FilePath explorer.exe -ArgumentList 'shell:AppsFolder\\${app.id.replace(/'/g, "''")}'`,
             signal,
             20_000,
           ).then((r) => {
-            if (r.code !== 0) fail(`Could not open ${app.name}: ${r.output}`);
+            if (r.code !== 0) fail(m().couldNotOpen(app.name, r.output));
           });
       }
     } else if (msg.type === "getAudit") {
@@ -553,7 +558,7 @@ wss.on("connection", (ws, req) => {
             type: "providerSaved",
             reqId: msg.reqId,
             ok: true,
-            message: `Saved. ${loadConfig().providers[id]?.label ?? id} is now active.`,
+            message: m().saved(loadConfig().providers[id]?.label ?? id),
           });
           broadcast(readyMessage());
         })

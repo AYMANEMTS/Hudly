@@ -7,11 +7,13 @@ import type {
   Persona,
   Personality,
   ToolGroup,
+  UiLang,
   WorkSettings,
 } from "../../shared/protocol.ts";
 import { getKey } from "./keys.ts";
 import { DATA_DIR, ROOT } from "./paths.ts";
 import { levelsFor, resolvePermissions } from "./permissions.ts";
+import { m, setMessageLang } from "./messages.ts";
 
 export { DATA_DIR, ROOT };
 
@@ -111,6 +113,8 @@ const CONFIG_FILE = join(ROOT, "hudly.config.json");
 const SETTINGS_FILE = join(DATA_DIR, "settings.json");
 
 interface UserSettings {
+  /** App language, set by the UI: the language of the core's own messages. */
+  uiLang?: string;
   provider?: string;
   fallbackProvider?: string;
   /** Providers the user added in Settings (their keys are in keys.ts, under keyId). */
@@ -194,9 +198,21 @@ export function loadConfig(): AppConfig {
 /** Settings → AI: the AI to switch to when the active one fails before answering. */
 export function setFallbackProvider(id: string | null): AppConfig {
   if (id !== null && loadConfig().providers[id]?.type !== "openai-compatible")
-    throw new Error("Only an OpenAI-compatible AI can be the backup.");
+    throw new Error(m().backupMustBeCompatible);
   saveUserSettings({ ...loadUserSettings(), fallbackProvider: id ?? undefined });
   return loadConfig();
+}
+
+/** The app language changed in the UI: the core's messages follow it, now and after a restart. */
+export function setUiLang(lang: UiLang): void {
+  setMessageLang(lang);
+  const user = loadUserSettings();
+  if (user.uiLang !== lang) saveUserSettings({ ...user, uiLang: lang });
+}
+
+/** At start, before the UI connects. */
+export function loadUiLang(): void {
+  setMessageLang(loadUserSettings().uiLang);
 }
 
 export function setActiveProvider(id: string): AppConfig {
@@ -217,7 +233,7 @@ export function setTask(task: TaskName, choice: TaskChoice | "off" | "windows"):
     if (!p) throw new Error(`Unknown provider "${choice.provider}".`);
     if (task !== "chat" && p.type !== "openai-compatible")
       throw new Error(`${p.label ?? choice.provider} can't do voice.`);
-    if (!choice.model.trim()) throw new Error("Choose a model.");
+    if (!choice.model.trim()) throw new Error(m().chooseModel);
     choice = { provider: choice.provider, model: choice.model.trim() };
   }
   if (task === "chat") {

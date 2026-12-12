@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import type { ModelPrice, ReplyUsage, UsageReport, UsageTotals } from "../../shared/protocol.ts";
 import { DATA_DIR } from "./paths.ts";
+import { m } from "./messages.ts";
 
 const FILE = join(DATA_DIR, "usage.json");
 /** Days kept; older ones are dropped on the next write. */
@@ -92,7 +93,7 @@ export function setPrice(key: string, price: ModelPrice | null): void {
   const data = load();
   if (price) {
     const ok = (n: number) => Number.isFinite(n) && n >= 0 && n < 10_000;
-    if (!ok(price.input) || !ok(price.output)) throw new Error("Prices must be numbers in USD per 1M tokens.");
+    if (!ok(price.input) || !ok(price.output)) throw new Error(m().pricesInvalid);
     data.prices[key] = { input: price.input, output: price.output };
   } else delete data.prices[key];
   save(data);

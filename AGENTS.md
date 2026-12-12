@@ -12,7 +12,7 @@ Principles:
 - **Local first.** Settings, keys, memory, chat history and the project registry stay in `%APPDATA%/Hudly`. Only the conversation goes to the AI the user picked.
 - **Ask before anything risky.** PowerShell, sending, deleting, paying, closing windows: the user confirms. Passwords are never typed or stored by the assistant.
 - **Text and voice.** Chat must work well on its own; voice is optional. When voice is on, every reply is spoken and text and audio start together.
-- **Several languages.** English, French, Arabic (RTL) and Moroccan Darija, for the UI and for answers.
+- **Several languages.** The app in English, French and Arabic (RTL); answers in those and in Moroccan Darija.
 - **Simple look.** A Spotlight-style glass launcher (search bar + list). Original art only.
 - **No catchphrases or emoji sign-offs** in the assistant's replies, whatever the personality.
 
@@ -304,11 +304,11 @@ Principles:
 
 ### App language (`src/i18n.ts`)
 
-- The UI's own language, separate from the answer language: `UI_LANGS` = en, fr, ar, darija. `STRINGS[lang]` holds every UI string; `en` is the reference and `type Strings = typeof en`, so a missing key in another language is a type error.
+- The UI's own language, separate from the answer language: `UI_LANGS` = en, fr, ar (`UI_LANG_IDS` in `shared/protocol.ts`). Darija was dropped as an app language; it stays an answer language. `STRINGS[lang]` holds every UI string; `en` is the reference and `type Strings = typeof en`, so a missing key in another language is a type error.
 - Picked with the "App language" pills at the top of Settings (shown during setup too). Saved in localStorage `hudly.uilang`; the first run follows the browser language (fr/ar), else English.
 - Components read strings with `useT()` (React context `I18n`, provided in App.tsx). Callbacks made once (WebSocket, recorder) use `tRef`.
-- Arabic sets `dir="rtl"` on the launcher. The CSS uses logical properties (`padding-inline`, `margin-inline-start`, `text-align: start`), so keep using them. Keyboard hints get `dir="ltr"`. Darija strings are in Latin letters.
-- Not translated yet: text that comes from the core (errors, tool status lines, provider check messages) is still English.
+- Arabic sets `dir="rtl"` on the launcher. The CSS uses logical properties (`padding-inline`, `margin-inline-start`, `text-align: start`), so keep using them. Keyboard hints get `dir="ltr"`.
+- **Core messages** (`core/src/messages.ts`): errors, tool status lines, Settings → AI answers and health reasons, in the same three languages. `m()` returns the catalog for the current language; `en` is the reference type. The UI sends `setUiLang {lang}` on every `ready` and when the user changes it; `setUiLang` in config.ts also saves `uiLang` in `settings.json`, read at start by `loadUiLang`, so messages are right before the UI connects. Raw errors from an AI server are shown as they come. New user-facing text in the core goes in this catalog.
 
 ### Prompt (`core/src/index.ts`)
 
@@ -359,9 +359,9 @@ VITE_CORE_PORT=4799 pnpm exec vite --port 1430 --strictPort --bypass-lock
   - Keys typed in Settings are DPAPI-encrypted in `keys.json`; dev-only env keys stay in `core/.env`. Never print or commit them.
   - `run_powershell` must always confirm.
   - The WS server listens on 127.0.0.1 only and requires a token.
-- **Code style:** small focused modules, comments that explain _why_, short user-facing strings, and every UI string in `src/i18n.ts` for all four languages.
+- **Code style:** small focused modules, comments that explain _why_, short user-facing strings, and every UI string in `src/i18n.ts` and every core message in `core/src/messages.ts`, in all three languages.
 - **Commits:** [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary` in lowercase, e.g. `feat(mcp): add MCP client`, `fix(memory): read reminder times as local`. One feature per branch and pull request.
 
 ## 5. Status and roadmap
 
-Done: launcher window, hotkeys and tray; streaming chat with switchable providers and fallbacks; push-to-talk and streamed voice; PC, browser and desktop-app control with confirmations; project awareness across PCs; work awareness (git, Claude Code, Codex); memory and reminders; Settings for AI keys, tasks, assistant persona, work and memory; four UI languages; Windows installer; lint, tests and CI.
+Done: launcher window, hotkeys and tray; streaming chat with switchable providers and fallbacks; push-to-talk and streamed voice; PC, browser and desktop-app control with confirmations; project awareness across PCs; work awareness (git, Claude Code, Codex); memory and reminders; Settings for AI keys, tasks, assistant persona, work and memory; three app languages (core messages included); Windows installer; lint, tests and CI.

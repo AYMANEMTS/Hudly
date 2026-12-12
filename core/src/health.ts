@@ -4,16 +4,17 @@
 
 import type { ProviderHealth } from "../../shared/protocol.ts";
 import { apiKeyFor, loadConfig, providerReady, type ProviderConfig } from "./config.ts";
+import { m } from "./messages.ts";
 
 const TIMEOUT_MS = 6000;
 
 /** Why a fetch failed, in words the user can act on. */
 export function unreachableReason(err: unknown, timedOut: boolean): string {
-  if (timedOut) return `No answer in ${TIMEOUT_MS / 1000} s.`;
+  if (timedOut) return m().noAnswerIn(TIMEOUT_MS / 1000);
   const cause = (err as { cause?: { code?: string } })?.cause;
   const code = cause?.code ?? (err as { code?: string })?.code;
-  if (code === "ECONNREFUSED") return "Not running (connection refused).";
-  if (code === "ENOTFOUND" || code === "EAI_AGAIN") return "Server name not found. Check the address or the internet.";
+  if (code === "ECONNREFUSED") return m().notRunning;
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN") return m().hostNotFound;
   return err instanceof Error ? err.message : String(err);
 }
 
@@ -30,7 +31,7 @@ export async function checkOne(p: ProviderConfig): Promise<ProviderHealth> {
     });
     await res.body?.cancel();
     const ms = Date.now() - started;
-    if (res.status === 401 || res.status === 403) return { state: "key", ms, message: "The API key was refused." };
+    if (res.status === 401 || res.status === 403) return { state: "key", ms, message: m().keyRefusedShort };
     return { state: "ok", ms };
   } catch (err) {
     return { state: "down", message: unreachableReason(err, abort.aborted) };

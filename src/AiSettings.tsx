@@ -320,7 +320,7 @@ export function AiSettings(props: {
                 type="password"
                 value={form.key}
                 onChange={(e) => setForm({ ...form, key: e.target.value })}
-                placeholder={form.editing ? t.keySaved : t.pasteKey}
+                placeholder={form.editing && providers.find((p) => p.id === form.id)?.hasKey ? t.keySaved : t.pasteKey}
                 autoComplete="off"
                 spellCheck={false}
               />

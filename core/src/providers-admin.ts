@@ -13,6 +13,7 @@ import {
 } from "./config.ts";
 import { deleteKey, setKey } from "./keys.ts";
 import { friendlyError } from "./providers/types.ts";
+import { m } from "./messages.ts";
 
 /** The key to use: the one just typed, else the one saved for that provider. */
 function keyFor(id: string | undefined, typed: string | undefined): string | undefined {
@@ -23,7 +24,7 @@ function keyFor(id: string | undefined, typed: string | undefined): string | und
 
 function cleanUrl(url: string): string {
   const u = url.trim().replace(/\/+$/, "");
-  if (!/^https?:\/\//i.test(u)) throw new Error("The server address must start with http:// or https://");
+  if (!/^https?:\/\//i.test(u)) throw new Error(m().urlScheme);
   return u;
 }
 
@@ -61,10 +62,10 @@ export async function checkProvider(req: { id?: string; baseUrl: string; apiKey?
   }
 
   if (!req.model?.trim()) {
-    if (models.length) return { ok: true, message: `Connected. ${models.length} models found.`, models };
+    if (models.length) return { ok: true, message: m().connected(models.length), models };
     return {
       ok: false,
-      message: listError || "The server answered but listed no models. Type the model name.",
+      message: listError || m().noModelsListed,
       models,
     };
   }
@@ -77,7 +78,7 @@ export async function checkProvider(req: { id?: string; baseUrl: string; apiKey?
     const reply = (res.choices[0]?.message?.content ?? "").trim();
     return {
       ok: true,
-      message: `Works. ${req.model.trim()} replied${reply ? `: "${reply.slice(0, 40)}"` : "."}`,
+      message: m().works(req.model.trim(), reply.slice(0, 40)),
       models,
     };
   } catch (err) {
@@ -109,7 +110,7 @@ export async function saveProvider(req: {
   const id = safeId(req.id);
   const baseUrl = cleanUrl(req.baseUrl);
   const model = req.model.trim();
-  if (!model) throw new Error("Choose a model.");
+  if (!model) throw new Error(m().chooseModel);
   const typedKey = req.apiKey?.trim();
   if (typedKey) await setKey(id, typedKey);
   // Editing without typing the key again keeps the saved one. Local servers (Ollama, LM Studio) have none.
@@ -143,7 +144,7 @@ export function cleanBackups(model: string, list: string[] | undefined): string[
 }
 
 export function removeProvider(id: string): void {
-  if (!userProviderIds().includes(id)) throw new Error("Only AI providers you added can be removed.");
+  if (!userProviderIds().includes(id)) throw new Error(m().onlyOwnRemovable);
   removeUserProvider(id);
   deleteKey(id);
 }

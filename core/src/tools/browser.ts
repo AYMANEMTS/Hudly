@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { type BrowserContext, chromium, type Page } from "playwright-core";
 import { DATA_DIR } from "../config.ts";
 import type { Tool, ToolContext } from "./pc.ts";
+import { m } from "../messages.ts";
 
 const PROFILE_DIR = join(DATA_DIR, "browser");
 const MAX_ELEMENTS = 120;
@@ -187,7 +188,7 @@ export const BROWSER_TOOLS: Tool[] = [
       required: ["url"],
       additionalProperties: false,
     },
-    label: (a) => `Browser: opening ${a.url}`,
+    label: (a) => m().tools.browserOpen(String(a.url)),
     async run(args) {
       const ctx = await browser();
       if (args.new_tab) current = await ctx.newPage();
@@ -203,7 +204,7 @@ export const BROWSER_TOOLS: Tool[] = [
     description:
       "Read the current browser page again: text plus numbered elements. Use after the page changed or numbers are stale.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
-    label: () => "Browser: reading the page",
+    label: () => m().tools.browserRead,
     async run() {
       if (!context) return "The browser is not open. Use browser_open first.";
       return snapshot(await page());
@@ -219,7 +220,7 @@ export const BROWSER_TOOLS: Tool[] = [
       required: ["id"],
       additionalProperties: false,
     },
-    label: (a) => `Browser: clicking [${a.id}]`,
+    label: (a) => m().tools.browserClick(String(a.id)),
     async run(args, ctx) {
       if (!context) return "The browser is not open. Use browser_open first.";
       const p = await page();
@@ -248,7 +249,7 @@ export const BROWSER_TOOLS: Tool[] = [
       required: ["id", "text"],
       additionalProperties: false,
     },
-    label: (a) => `Browser: typing in [${a.id}]`,
+    label: (a) => m().tools.browserType(String(a.id)),
     async run(args, ctx) {
       if (!context) return "The browser is not open. Use browser_open first.";
       const p = await page();
@@ -280,7 +281,7 @@ export const BROWSER_TOOLS: Tool[] = [
       required: ["key"],
       additionalProperties: false,
     },
-    label: (a) => `Browser: pressing ${a.key}`,
+    label: (a) => m().tools.browserPress(String(a.key)),
     async run(args) {
       if (!context) return "The browser is not open. Use browser_open first.";
       const p = await page();
@@ -293,7 +294,7 @@ export const BROWSER_TOOLS: Tool[] = [
     name: "browser_back",
     description: "Go back to the previous page in the browser.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
-    label: () => "Browser: going back",
+    label: () => m().tools.browserBack,
     async run() {
       if (!context) return "The browser is not open. Use browser_open first.";
       const p = await page();
@@ -310,7 +311,7 @@ export const BROWSER_TOOLS: Tool[] = [
       properties: { switch_to: { type: "integer", description: "Tab number to switch to" } },
       additionalProperties: false,
     },
-    label: (a) => (a.switch_to ? `Browser: switching to tab ${a.switch_to}` : "Browser: listing tabs"),
+    label: (a) => (a.switch_to ? m().tools.browserTab(String(a.switch_to)) : m().tools.browserTabs),
     async run(args) {
       if (!context) return "The browser is not open. Use browser_open first.";
       const pages = context.pages();

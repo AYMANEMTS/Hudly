@@ -7,7 +7,7 @@ import { levelsFor, TOOL_GROUPS } from "../shared/protocol";
 import { useT } from "./i18n";
 
 const time = (iso: string, lang: string) =>
-  new Date(iso).toLocaleString(lang === "darija" ? "fr" : lang, {
+  new Date(iso).toLocaleString(lang, {
     day: "numeric",
     month: "short",
     hour: "2-digit",

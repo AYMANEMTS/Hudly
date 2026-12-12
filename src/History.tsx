@@ -60,7 +60,7 @@ export function History(props: {
   );
 }
 
-const LOCALE: Record<UiLang, string> = { en: "en-GB", fr: "fr-FR", ar: "ar-MA", darija: "fr-MA" };
+const LOCALE: Record<UiLang, string> = { en: "en-GB", fr: "fr-FR", ar: "ar-MA" };
 
 /** "14:05" today, "Mon 14:05" this week, else "12 Nov". */
 export function timeLabel(iso: string, lang: UiLang, now = new Date()): string {

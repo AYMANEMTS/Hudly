@@ -15,7 +15,7 @@ Everything else stays on your machine.
 - **Acts on the PC.** Opens apps, files and sites, reads and writes the clipboard, runs PowerShell, drives a real browser, and uses any Windows app through UI Automation.
 - **Remembers.** Facts, preferences and reminders ("remind me tomorrow at 10 to send the invoice") stay between chats. You see and delete everything in Settings → Memory.
 - **Asks first.** Anything risky (PowerShell, sending, deleting, paying, closing a window) waits for your OK. Passwords and keys are never typed or stored by the assistant.
-- **Speaks your language.** English, French, Arabic (right to left) and Moroccan Darija, for the app and for the answers.
+- **Speaks your language.** The app in English, French or Arabic (right to left); answers in those and in Moroccan Darija.
 
 ## Shortcuts
 

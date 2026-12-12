@@ -4,6 +4,7 @@
 
 import type { ServerMessage } from "../../shared/protocol.ts";
 import { chunkSentences, mostlyArabicScript, speakable, textToSpeech, type SpeakSettings } from "./voice.ts";
+import { m } from "./messages.ts";
 
 /** Long answers: read about this much, then point to the screen. */
 const MAX_SPOKEN_CHARS = 700;
@@ -43,7 +44,7 @@ export class Speaker {
   /** The answer is complete: speak what's left, then tell the UI the voice is done. */
   finish(): Promise<void> {
     this.flush(true);
-    if (!this.stopped && this.overflow) this.enqueue("L baqi kteb lik f l'écran.");
+    if (!this.stopped && this.overflow) this.enqueue(m().readRestOnScreen);
     const seq = this.seq++;
     this.chain = this.chain.then(() => this.send({ type: "speech", id: this.id, seq, audio: null, last: true }));
     return this.chain;
@@ -77,7 +78,7 @@ export class Speaker {
         this.send({
           type: "tool",
           id: this.id,
-          name: "Sout ma kay9rach l3arbiya: kteb b 7rouf latin bach tsme3 l jawab",
+          name: m().arabicNotSpoken,
         });
         this.send({ type: "speech", id: this.id, seq: this.seq++, audio: null, last: true });
         return;

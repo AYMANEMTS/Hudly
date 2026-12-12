@@ -1,18 +1,16 @@
-// The app's own text (menus, settings, hints) in English, French, Arabic and Darija.
+// The app's own text (menus, settings, hints) in English, French and Arabic.
 // Settings → App language picks one; it is saved on this PC. Arabic switches the layout to
 // right-to-left. What the assistant answers in is a separate choice (Settings → Assistant).
-// Darija is written in Latin letters, like the assistant's own Darija.
 
 import { createContext, useContext } from "react";
-import type { Language, Personality } from "../shared/protocol";
+import type { Language, Personality, UiLang } from "../shared/protocol";
 
-export type UiLang = "en" | "fr" | "ar" | "darija";
+export type { UiLang };
 
 export const UI_LANGS: { id: UiLang; label: string }[] = [
   { id: "en", label: "English" },
   { id: "fr", label: "Français" },
   { id: "ar", label: "العربية" },
-  { id: "darija", label: "Darija" },
 ];
 
 const en = {
@@ -635,213 +633,14 @@ const ar: Strings = {
   memoryKinds: { about: "عنك", preference: "تفضيل", project: "مشروع", decision: "قرار", reminder: "تذكير" },
 };
 
-const darija: Strings = {
-  dir: "ltr",
-  state: {
-    offline: "Offline, kan3awed nconnecta…",
-    standby: "Wajed",
-    listening: "Kansme3… tla9 bach tsifet · Esc bach tlghi",
-    thinking: "Kanfekker…",
-    working: "Khddam…",
-    speaking: "Kanhder…",
-    alert: "Khassni l'accord dyalk",
-  },
-  offline: "Offline. Kan3awed nconnecta…",
-  mic: "Micro",
-  menu: {
-    projects: "Projects",
-    apps: "Applications",
-    system: "System",
-    clipboard: "Clipboard",
-    today: "Nhari",
-    history: "Tarikh",
-    settings: "Settings",
-  },
-  ask: {
-    projects: "Chno homa l projects dyali?",
-    apps: "Chno homa l apps m7loulin?",
-    system: "Chno katakol RAM bzaf?",
-    clipboard: "Chno kayn f clipboard dyali?",
-    today: "3la chno khdemt lyoum?",
-  },
-  askPlaceholder: (name) => `Sowel ${name}…`,
-  backupAi: "AI dyal l ihtiyat",
-  backupAiHint: "Kankhdmo biha ila l AI li khddama tfaylat 9bel ma tjaweb. L hadra katkemmel.",
-  none: "Walo",
-  backups: "Ihtiyat",
-  backupsPlaceholder: "Model njerbouh ila tfayla l asasi",
-  backupsFull: "3 models f l aktar",
-  add: "Zid",
-  health: {
-    ok: (ms: number) => `Khddam (${ms} ms)`,
-    key: "L key mrfoud",
-    down: "Ma kaywselch",
-  },
-  aiDown: (name: string, why: string) => `${name} ma kaywselch${why ? `: ${why}` : "."} Chouf Settings → AI.`,
-  usage: "Stihlak",
-  periods: { today: "Lyouma", week: "7 iyam", month: "30 yom" },
-  usageEmpty: "Mazal ma t7seb 7ta jawab.",
-  usageCounts: (inp: string, out: string, n: number) => `${inp} dakhel · ${out} khrej · ${n} jawab`,
-  priceShort: (i: number, o: number) => `$${i} / $${o} l kol 1M`,
-  priceIn: "Dakhel",
-  priceOut: "Khrej",
-  priceHint: "B dollar l kol 1M token, men page dyal l prix dyal provider. Kayt7seb mn daba l9eddam.",
-  setPrice: "Prix",
-  removePrice: "7iyed l prix",
-  total: "Total",
-  usageHint: "Kayt7seb f had PC mn dakchi li kat3ti kol AI. L prix kayban ila 3tatou AI wla 7ddditih nta.",
-  clearUsage: "Rje3 l zero",
-  tokensWord: "tokens",
-  searchChats: "Qelleb f l hadrat dyalek…",
-  noChats: "Mazal ma kayna hta hadra.",
-  noChatsFound: "Ma lqit hta hadra.",
-  currentChat: "daba",
-  deleteChat: "Mse7 had l hadra",
-  sure: "Mt2ked?",
-  askName: (name: string) => `Sowl ${name}`,
-  folder: "Dossier",
-  terminal: "Terminal",
-  openFolder: "7el dossier f Explorer",
-  openTerminal: "7el terminal hna",
-  kinds: { command: "Amr", app: "App", project: "Project" },
-  newChatCmd: "Hadra jdida",
-  muteVoice: "Skket sout",
-  unmuteVoice: "Che33el sout",
-  transcribing: "Kanktb chno glti…",
-  confirm: "Confirmer",
-  refuse: "Rfed",
-  confirmed: "Tconfirma",
-  refused: "Trfed",
-  thinkingLabel: "Kanfekker",
-  preparingVoice: "Kanwjjed sout",
-  stop: "W9ef (Esc)",
-  stopLabel: "W9ef",
-  micOff: "Sme3 tafi (Settings → Tasks → Listen)",
-  micHint: (hotkey) => `Sout: cliqui, wla chedd ${hotkey}`,
-  micLabel: "Sout",
-  empty: "Walo hna ba9i.",
-  voice: "Sout",
-  test: "Jreb",
-  pitch: "Pitch",
-  speed: "Sor3a",
-  helpHold: "Sout: chedd",
-  helpKeys: "Ctrl+N jdid · Ctrl+L tarikh · Esc w9ef / khebbi",
-  voiceOn: "Sout ch3el",
-  muted: "Sout tafi",
-  historyTip: "Tarikh (Ctrl+L)",
-  settingsTip: "Settings (Ctrl+,)",
-  newTip: "Session jdida (Ctrl+N)",
-  newChat: "Jdid",
-  testSentence: (name) => `Salam, ana ${name}. Wajed n3awnek f ay 7aja!`,
-  appLanguage: "Logha dyal l'app",
-
-  ai: "AI",
-  connectToStart: "Rbet chi AI bach tbda",
-  useThisAi: "Khdem b had l'AI",
-  keyMissing: "Ma3ndouch key",
-  noKey: "bla key",
-  edit: "Beddel",
-  remove: "7ayed",
-  connectAi: "+ Rbet l'AI dyalek",
-  other: "Akhor",
-  name: "Smiya",
-  myAi: "L'AI dyali",
-  server: "Server",
-  apiKey: "API key",
-  keySaved: "(msajjel)",
-  pasteKey: "Lse9 l key dyalek",
-  model: "Model",
-  modelPlaceholder: "Jib l models, wla kteb smiya",
-  keyHint: (where) => `Key: ${where}`,
-  localHint: "Khddam f had l PC, bla key",
-  otherHint: "Ay server compatible m3a OpenAI",
-  editHint: "Khelli l key khawi bach tb9a l9dima",
-  encrypted: "L key katsajjel mchefra f had l PC berk.",
-  loadModels: "Jib l models",
-  cancel: "Lghi",
-  testSave: "Jreb w sajjel",
-  connecting: "Kantconnecta…",
-  testing: "Kanjreb…",
-  chooseModel: "Khtar model (jib l lista, wla kteb smito).",
-  pasteKeyFirst: "Lse9 l API key.",
-  giveName: "3tih smiya.",
-
-  tasks: "Tasks",
-  task: {
-    chat: { label: "Hdra", hint: "Kayfekker, kayjaweb w kaykhdem f l PC" },
-    listen: { label: "Sme3", hint: "Sotek → ktaba" },
-    speak: { label: "Hder", hint: "Ktaba → sout" },
-  },
-  windowsVoice: "Sout dyal Windows (fabor)",
-  off: "Tafi",
-  noKeyTag: "(bla key)",
-  loadingModels: "Kanjib l models…",
-  save: "Sajjel",
-  saved: "Tsajjel.",
-  pickModel: "Kteb wla khtar model.",
-  voiceNeeds: "Bach tehder m3ah khassek provider fih Whisper, b7al OpenAI wla Groq. L ktaba dima khddama.",
-
-  assistant: "L'assistant",
-  you: "Nta",
-  yourName: "Smitek",
-  aboutYou: "3lik",
-  aboutPlaceholder: "m. developer kaykhdem 3la apps Laravel",
-  personality: "Chakhsiya",
-  personalities: {
-    crew: { label: "Nachit", hint: "Far7an, wafi, sri3" },
-    jarvis: { label: "Butler", hint: "Hadi, m2eddeb, pro" },
-    funny: { label: "Dre7", hint: "Kaydre7, nokat khfaf" },
-    direct: { label: "Direct", hint: "Jawab nichan, bla hdra zayda" },
-  },
-  wishesPlaceholder: "Chno bghiti, m. 3iyet liya boss, 3tini l command lowla…",
-  answerLanguage: "Logha dyal l'ajwiba",
-  auto: "Auto",
-  autoHint: "Kayjaweb b nafs l logha li ktebti biha",
-  arabicVoiceHint: "L 7rouf l3arabiya katban mktouba, walakin ktar l aswat ma kay9rawhach.",
-  work: "Khedma",
-  agentSessions: "Tarikh dyal Claude Code w Codex",
-  agentSessionsHint:
-    "Kaykhlli l'assistant yqra chno tlebti men Claude Code w Codex f had l PC, bach y3ref khdemtek. Kayb9a f had l PC; ghir resumé sghir li kaymchi l l'AI dyalek. Git dima mosta3mel.",
-  on: "Mch3oul",
-  memory: "Dakira",
-  memoryEmpty: 'Walo ba9i. Hder m3a l\'assistant 3lik, wla gol "fakkarni…".',
-  memoryHint:
-    "Mkhbya f had l PC ghir, w katmchi l l'AI dyalek m3a kol message. Passwords w keys 3emmerhom ma kaytkhbaw.",
-  forgetAll: "Nsa kolchi",
-  forgetAllSure: "Mta2ked? Klik 3awed",
-  done: "Salit",
-  reminder: "Tfkira",
-  permissions: "L2idn",
-  permissionsHint:
-    "Khelli: kaykhdem 3adi, w l7wayej lkhatira kaysowl. Sowl: kaysowlek f kol 7aja. Off: ma ye9derch yste3mlo. PowerShell dima kaysowl.",
-  toolGroups: {
-    files: { label: "L fichiers", hint: "Ychouf les dossiers w y9ra l fichiers" },
-    apps: { label: "L apps", hint: "Y7el apps, fichiers w sites; 7alat l PC" },
-    clipboard: { label: "Clipboard", hint: "Y9ra w ykteb f clipboard" },
-    powershell: { label: "PowerShell", hint: "Ykhddem commandes" },
-    browser: { label: "Navigateur", hint: "Ytsaffe7, yclicki w ykteb f navigateur dyalo" },
-    desktop: { label: "Apps Windows", hint: "Y9ra, yclicki w ykteb f ay app" },
-    projects: { label: "Projects", hint: "Ychouf w y7el les projets dyalek" },
-    work: { label: "Khedma", hint: "Y9ra git w sessions dyal agents" },
-    memory: { label: "Dakira", hint: "Y7fed w yfekker f l ma3loumat w tfkirat" },
-  },
-  levels: { allow: "Khelli", ask: "Sowl", deny: "Off" },
-  activity: "Nachat",
-  activityShow: "Werri nachat",
-  activityEmpty: "Walo daba. Kol 7aja dar l assistant f had l PC katban hna.",
-  clearActivity: "Mse7",
-  refresh: "Jedded",
-  outcomes: { done: "Tdar", refused: "Trfed", denied: "Msdoud", error: "Ma tdarch" },
-  memoryKinds: { about: "3lik", preference: "Ktfeddel", project: "Project", decision: "9rar", reminder: "Tfkira" },
-};
-
-export const STRINGS: Record<UiLang, Strings> = { en, fr, ar, darija };
+export const STRINGS: Record<UiLang, Strings> = { en, fr, ar };
 
 const KEY = "hudly.uilang";
 
 /** Saved choice, else the system language (French and Arabic PCs get theirs), else English. */
 export function loadUiLang(): UiLang {
   const saved = localStorage.getItem(KEY);
+  // An old saved choice that no longer exists (Darija) falls through to the system language.
   if (saved && saved in STRINGS) return saved as UiLang;
   const sys = navigator.language.slice(0, 2);
   return sys === "fr" ? "fr" : sys === "ar" ? "ar" : "en";

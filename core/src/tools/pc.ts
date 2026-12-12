@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { cpus, freemem, homedir, hostname, totalmem, uptime } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { m } from "../messages.ts";
 
 export interface ToolContext {
   /** Asks the user in the chat; resolves false if refused, stopped or ignored. */
@@ -72,7 +73,7 @@ export const PC_TOOLS: Tool[] = [
     name: "list_apps",
     description: "List the apps that have an open window on the PC right now (name, window title, process id, memory).",
     parameters: { type: "object", properties: {}, additionalProperties: false },
-    label: () => "Checking open apps",
+    label: () => m().tools.openApps,
     async run(_args, ctx) {
       const { output } = await powershell(
         "Get-Process | Where-Object { $_.MainWindowTitle } | Sort-Object Name | " +
@@ -86,7 +87,7 @@ export const PC_TOOLS: Tool[] = [
     name: "system_info",
     description: "PC status: CPU load, RAM, disk space per drive, battery, uptime, machine name.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
-    label: () => "Checking the PC status",
+    label: () => m().tools.pcStatus,
     async run(_args, ctx) {
       const { output } = await powershell(
         "$cpu=(Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average; " +
@@ -114,7 +115,7 @@ export const PC_TOOLS: Tool[] = [
       properties: { path: { type: "string", description: "Folder path, e.g. ~/Desktop or C:\\Projects" } },
       additionalProperties: false,
     },
-    label: (a) => `Looking in ${a.path ?? "~"}`,
+    label: (a) => m().tools.lookingIn(String(a.path ?? "~")),
     async run(args) {
       const dir = expandPath(args.path);
       const entries = await readdir(dir, { withFileTypes: true });
@@ -139,7 +140,7 @@ export const PC_TOOLS: Tool[] = [
       required: ["path"],
       additionalProperties: false,
     },
-    label: (a) => `Reading ${basename(String(a.path ?? ""))}`,
+    label: (a) => m().tools.reading(basename(String(a.path ?? ""))),
     async run(args, ctx) {
       const file = expandPath(args.path);
       if (SECRET_FILE.test(basename(file))) {
@@ -163,7 +164,7 @@ export const PC_TOOLS: Tool[] = [
       required: ["target"],
       additionalProperties: false,
     },
-    label: (a) => `Opening ${a.target}`,
+    label: (a) => m().tools.opening(String(a.target)),
     async run(args, ctx) {
       const target = String(args.target ?? "").trim();
       const isPathOrUrl = /^[a-z]+:\/\//i.test(target) || /[\\/]/.test(target) || target.startsWith("~");
@@ -176,7 +177,7 @@ export const PC_TOOLS: Tool[] = [
     name: "read_clipboard",
     description: "Read the text currently in the clipboard.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
-    label: () => "Reading the clipboard",
+    label: () => m().tools.readClipboard,
     async run(_args, ctx) {
       const { output } = await powershell("Get-Clipboard -Raw", ctx.signal);
       return truncate(output) || "The clipboard is empty.";
@@ -191,7 +192,7 @@ export const PC_TOOLS: Tool[] = [
       required: ["text"],
       additionalProperties: false,
     },
-    label: () => "Copying to the clipboard",
+    label: () => m().tools.writeClipboard,
     async run(args, ctx) {
       const b64 = Buffer.from(String(args.text ?? ""), "utf8").toString("base64");
       const { code, output } = await powershell(
@@ -215,7 +216,7 @@ export const PC_TOOLS: Tool[] = [
       required: ["command", "reason"],
       additionalProperties: false,
     },
-    label: (a) => `PowerShell: ${String(a.command ?? "").slice(0, 60)}`,
+    label: (a) => m().tools.powershell(String(a.command ?? "").slice(0, 60)),
     async run(args, ctx) {
       const command = String(args.command ?? "");
       const ok = await ctx.confirm(String(args.reason ?? "Run a command"), command);

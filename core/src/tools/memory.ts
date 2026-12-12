@@ -3,6 +3,7 @@
 
 import { forget, KINDS, memoryLine, recall, remember, updateMemory } from "../memory.ts";
 import type { Tool } from "./pc.ts";
+import { m } from "../messages.ts";
 
 export const MEMORY_TOOLS: Tool[] = [
   {
@@ -22,7 +23,7 @@ export const MEMORY_TOOLS: Tool[] = [
       required: ["text", "kind"],
       additionalProperties: false,
     },
-    label: () => "Remembering",
+    label: () => m().tools.remember,
     async run(args) {
       const { item, updated } = remember({
         text: String(args.text ?? ""),
@@ -47,7 +48,7 @@ export const MEMORY_TOOLS: Tool[] = [
       required: ["id"],
       additionalProperties: false,
     },
-    label: () => "Updating memory",
+    label: () => m().tools.updateMemory,
     async run(args) {
       const item = updateMemory(String(args.id), {
         text: args.text !== undefined ? String(args.text) : undefined,
@@ -66,7 +67,7 @@ export const MEMORY_TOOLS: Tool[] = [
       required: ["id"],
       additionalProperties: false,
     },
-    label: () => "Forgetting",
+    label: () => m().tools.forget,
     async run(args) {
       return `Deleted: ${forget(String(args.id)).text}`;
     },
@@ -76,7 +77,7 @@ export const MEMORY_TOOLS: Tool[] = [
     description:
       "Search everything saved in memory (the prompt only shows the newest items). Empty query lists the latest.",
     parameters: { type: "object", properties: { query: { type: "string" } }, additionalProperties: false },
-    label: () => "Searching memory",
+    label: () => m().tools.recall,
     async run(args) {
       const found = recall(String(args.query ?? ""));
       return found.length ? found.map(memoryLine).join("\n") : "Nothing saved matches.";

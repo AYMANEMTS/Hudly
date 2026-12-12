@@ -5,6 +5,7 @@ import { loadConfig } from "../config.ts";
 import { findProjects, projectsOnThisPC } from "../projects.ts";
 import { type Period, projectBrief, workReport } from "../work.ts";
 import { type Tool, truncate } from "./pc.ts";
+import { m } from "../messages.ts";
 
 const PERIODS: Period[] = ["today", "yesterday", "last_7_days", "last_30_days"];
 
@@ -24,7 +25,10 @@ export const WORK_TOOLS: Tool[] = [
       additionalProperties: false,
     },
     label: (a) =>
-      `Looking at your work${a.project ? ` on ${a.project}` : ""} (${String(a.period ?? "today").replace(/_/g, " ")})`,
+      m().tools.work(
+        a.project ? String(a.project) : undefined,
+        m().periods[String(a.period ?? "today")] ?? String(a.period).replace(/_/g, " "),
+      ),
     async run(args) {
       const period = PERIODS.includes(args.period as Period) ? (args.period as Period) : "today";
       let projects = projectsOnThisPC();
@@ -59,7 +63,7 @@ export const WORK_TOOLS: Tool[] = [
       required: ["project"],
       additionalProperties: false,
     },
-    label: (a) => `Reading ${a.project}`,
+    label: (a) => m().tools.reading(String(a.project)),
     async run(args) {
       const matches = findProjects(String(args.project ?? ""));
       if (!matches.length)

@@ -6,7 +6,7 @@ import type { ClientMessage, MemoryItem } from "../shared/protocol";
 import { useT } from "./i18n";
 
 export const dueLabel = (iso: string, lang: string) =>
-  new Date(iso).toLocaleString(lang === "darija" ? "fr" : lang, {
+  new Date(iso).toLocaleString(lang, {
     weekday: "short",
     day: "numeric",
     month: "short",

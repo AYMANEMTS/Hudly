@@ -31,6 +31,8 @@ export type ClientMessage =
       /** Tried in order when the main model fails (up to 3). */
       fallbackModels?: string[];
     }
+  /** The app language: the core's own messages (errors, status lines) follow it. */
+  | { type: "setUiLang"; lang: UiLang }
   /** Can each AI be reached right now? Answered with "health". */
   | { type: "checkHealth" }
   /** The AI to switch to when the active one fails before answering; null = none. */
@@ -63,6 +65,10 @@ export type ClientMessage =
   | { type: "deleteSession"; id: string }
   /** Launcher: open a result. Projects open in VS Code unless `app` says otherwise. */
   | { type: "launch"; kind: "project" | "app"; id: string; app?: "vscode" | "explorer" | "terminal" };
+
+/** Languages of the app itself (menus, errors, status lines). The answer language is separate. */
+export const UI_LANG_IDS = ["en", "fr", "ar"] as const;
+export type UiLang = (typeof UI_LANG_IDS)[number];
 
 /** Tokens of one reply (all tool rounds); cost in USD when it is known. */
 export interface ReplyUsage {
@@ -228,6 +234,8 @@ export interface ProviderInfo {
   model: string;
   /** False when the key it needs is missing. */
   ready: boolean;
+  /** A key is stored for it (never the key itself). Local servers have none. */
+  hasKey: boolean;
   /** Added by the user in Settings: can be edited and removed. */
   custom: boolean;
   baseUrl?: string;

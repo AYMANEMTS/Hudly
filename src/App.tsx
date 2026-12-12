@@ -215,7 +215,10 @@ export default function App() {
   const changeUiLang = (lang: UiLang) => {
     saveUiLang(lang);
     setUiLang(lang);
+    core.current?.send({ type: "setUiLang", lang });
   };
+  const uiLangRef = useRef(uiLang);
+  uiLangRef.current = uiLang;
 
   const core = useRef<ReturnType<typeof connectCore> | null>(null);
   const recorder = useRef(new Recorder());
@@ -311,6 +314,8 @@ export default function App() {
       switch (msg.type) {
         case "ready":
           setInfo(msg);
+          // The core's own messages (errors, status lines) follow the app language.
+          core.current?.send({ type: "setUiLang", lang: uiLangRef.current });
           if (startupCheck.current) core.current?.send({ type: "checkHealth" });
           // Connected (or settings changed): make sure the memory list is current.
           core.current?.send({ type: "getMemory" });
@@ -777,7 +782,7 @@ export default function App() {
 
   return (
     <I18n.Provider value={t}>
-      <div className={`launcher ${hudState}`} ref={rootRef} dir={t.dir} lang={uiLang === "darija" ? "ar-MA" : uiLang}>
+      <div className={`launcher ${hudState}`} ref={rootRef} dir={t.dir} lang={uiLang}>
         {/* The search bar: status light, input, mic. Drag it to move the window. */}
         <div className={`bar glass ${recording ? "rec" : ""}`} data-tauri-drag-region>
           <span className="light" title={hint} aria-label={hint} />

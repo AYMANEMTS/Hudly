@@ -4,6 +4,7 @@
 
 import { desktop, ps } from "../desktop/desktop.ts";
 import type { Tool, ToolContext } from "./pc.ts";
+import { m } from "../messages.ts";
 
 /** Clicks on these need the user's OK: they spend money, send, delete, close or uninstall things. */
 const RISKY =
@@ -77,7 +78,7 @@ export const DESKTOP_TOOLS: Tool[] = [
     description:
       "List the open windows on the PC, numbered. Use the number (or part of the title / app name) with desktop_read and desktop_focus.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
-    label: () => "Desktop: listing windows",
+    label: () => m().tools.desktopWindows,
     async run() {
       return desktop("[Hudly]::ListWindows()");
     },
@@ -95,7 +96,7 @@ export const DESKTOP_TOOLS: Tool[] = [
       },
       additionalProperties: false,
     },
-    label: (a) => `Desktop: reading ${a.window ?? "the window"}`,
+    label: (a) => m().tools.desktopRead(a.window ? String(a.window) : undefined),
     async run(args) {
       return desktop(`[Hudly]::Read(${ps(args.window)})`);
     },
@@ -109,7 +110,7 @@ export const DESKTOP_TOOLS: Tool[] = [
       required: ["window"],
       additionalProperties: false,
     },
-    label: (a) => `Desktop: switching to ${a.window}`,
+    label: (a) => m().tools.desktopFocus(String(a.window)),
     async run(args) {
       return after(await desktop(`[Hudly]::FocusWindow(${ps(args.window)})`));
     },
@@ -129,7 +130,7 @@ export const DESKTOP_TOOLS: Tool[] = [
       required: ["id"],
       additionalProperties: false,
     },
-    label: (a) => `Desktop: clicking [${a.id}]`,
+    label: (a) => m().tools.desktopClick(String(a.id)),
     async run(args, ctx) {
       const id = Number(args.id);
       const check = await confirmElement(ctx, id, "click");
@@ -156,7 +157,7 @@ export const DESKTOP_TOOLS: Tool[] = [
       required: ["text"],
       additionalProperties: false,
     },
-    label: (a) => (a.id ? `Desktop: typing in [${a.id}]` : "Desktop: typing"),
+    label: (a) => m().tools.desktopType(a.id ? String(a.id) : undefined),
     async run(args, ctx) {
       const id = Number(args.id ?? 0);
       if (id > 0) {
@@ -182,7 +183,7 @@ export const DESKTOP_TOOLS: Tool[] = [
       required: ["keys"],
       additionalProperties: false,
     },
-    label: (a) => `Desktop: pressing ${a.keys}`,
+    label: (a) => m().tools.desktopKeys(String(a.keys)),
     async run(args, ctx) {
       const keys = String(args.keys ?? "");
       if (RISKY_KEYS.test(keys) && !(await ctx.confirm("Bghit nbrek 3la had l keys", keys))) {
