@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import type {
   AuditEntry,
   ClientMessage,
+  McpServerInfo,
   MemoryItem,
   ProviderHealth,
   ReplyUsage,
@@ -19,6 +20,7 @@ import { TaskSettings } from "./TaskSettings";
 import { AssistantSettings } from "./AssistantSettings";
 import { dueLabel, MemorySettings } from "./MemorySettings";
 import { PermissionSettings } from "./PermissionSettings";
+import { McpSettings } from "./McpSettings";
 import { I18n, loadUiLang, saveUiLang, STRINGS, type UiLang, UI_LANGS } from "./i18n";
 import { SpeechPlayer } from "./audio";
 import { connectCore, hideWindow, onVoiceHotkey, setWindowHeight, showWindow } from "./core";
@@ -189,6 +191,7 @@ export default function App() {
   // Activity log: loaded only when the user asks for it in Settings.
   const [audit, setAudit] = useState<AuditEntry[] | null>(null);
   const [usage, setUsage] = useState<UsageReport | null>(null);
+  const [mcp, setMcp] = useState<McpServerInfo[]>([]);
   // Can each AI be reached? Checked once at start (to warn early) and whenever Settings opens.
   const [health, setHealth] = useState<Record<string, ProviderHealth>>({});
   const startupCheck = useRef(true);
@@ -277,7 +280,13 @@ export default function App() {
         if (!core.current?.send(msg)) {
           pendingReq.current.delete(msg.reqId);
           const offline = { reqId: msg.reqId, ok: false, message: tRef.current.offline, models: [] };
-          resolve({ ...offline, type: msg.type === "saveProvider" ? "providerSaved" : "providerCheck" } as never);
+          const type =
+            msg.type === "saveProvider"
+              ? "providerSaved"
+              : msg.type === "saveMcp" || msg.type === "importMcp"
+                ? "mcpSaved"
+                : "providerCheck";
+          resolve({ ...offline, type } as never);
         }
       }),
     [],
@@ -318,6 +327,7 @@ export default function App() {
           if (startupCheck.current) core.current?.send({ type: "checkHealth" });
           // Connected (or settings changed): make sure the memory list is current.
           core.current?.send({ type: "getMemory" });
+          core.current?.send({ type: "getMcp" });
           player.current.pitch = msg.voice?.pitch ?? 1;
           break;
         case "transcript":
@@ -366,6 +376,9 @@ export default function App() {
         case "memory":
           setMemory(msg.items);
           break;
+        case "mcp":
+          setMcp(msg.servers);
+          break;
         case "audit":
           setAudit(msg.entries);
           break;
@@ -406,6 +419,7 @@ export default function App() {
           break;
         case "providerCheck":
         case "providerSaved":
+        case "mcpSaved":
           pendingReq.current.get(msg.reqId)?.(msg);
           pendingReq.current.delete(msg.reqId);
           break;
@@ -946,6 +960,7 @@ export default function App() {
                     </div>
                     <div className="hint">{t.agentSessionsHint}</div>
                   </div>
+                  <McpSettings servers={mcp} ask={ask} send={sendCore} />
                   <MemorySettings items={memory} lang={uiLang} send={sendCore} />
                   <PermissionSettings permissions={info.permissions} audit={audit} lang={uiLang} send={sendCore} />
                   <UsageSettings report={usage} send={sendCore} />

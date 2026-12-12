@@ -56,6 +56,18 @@ const en = {
   onlyOwnRemovable: "Only AI providers you added can be removed.",
   backupMustBeCompatible: "Only an OpenAI-compatible AI can be the backup.",
   pricesInvalid: "Prices must be numbers in USD per 1M tokens.",
+  // Settings → MCP
+  mcpNeedsName: "Give the server a name.",
+  mcpNeedsCommand: "Type the command that starts the server, or its URL.",
+  mcpBadUrl: "The URL must start with http:// or https://",
+  mcpBadEnv: (line: S) => `Write each variable as NAME=value: "${line}"`,
+  mcpNotFound: (cmd: S) => `"${cmd}" was not found on this PC. Install it, or type its full path.`,
+  mcpTimeout: (s: S) => `The server did not answer in ${s} s.`,
+  mcpStopped: "The server stopped.",
+  mcpConnected: (servers: number, tools: number) =>
+    `Connected: ${servers > 1 ? `${servers} servers, ` : ""}${tools} tool${tools === 1 ? "" : "s"}.`,
+  mcpUnknown: "That server no longer exists.",
+  mcpImportBad: 'No servers found. Paste JSON with "mcpServers" or "servers".',
   // tool status lines
   tools: {
     openApps: "Checking open apps",
@@ -88,6 +100,7 @@ const en = {
     desktopClick: (id: S) => `Desktop: clicking [${id}]`,
     desktopType: (id: S) => (id ? `Desktop: typing in [${id}]` : "Desktop: typing"),
     desktopKeys: (keys: S) => `Desktop: pressing ${keys}`,
+    mcp: (server: S, tool: S) => `${server}: ${tool}`,
   },
   periods: {
     today: "today",
@@ -143,6 +156,17 @@ const fr: Messages = {
   onlyOwnRemovable: "Seules les IA que tu as ajoutées peuvent être supprimées.",
   backupMustBeCompatible: "Seule une IA compatible OpenAI peut servir de secours.",
   pricesInvalid: "Les prix doivent être des nombres en USD pour 1M de tokens.",
+  mcpNeedsName: "Donne un nom au serveur.",
+  mcpNeedsCommand: "Tape la commande qui lance le serveur, ou son URL.",
+  mcpBadUrl: "L'URL doit commencer par http:// ou https://",
+  mcpBadEnv: (line) => `Écris chaque variable sous la forme NOM=valeur : « ${line} »`,
+  mcpNotFound: (cmd) => `« ${cmd} » est introuvable sur ce PC. Installe-le, ou tape son chemin complet.`,
+  mcpTimeout: (s) => `Le serveur n'a pas répondu en ${s} s.`,
+  mcpStopped: "Le serveur s'est arrêté.",
+  mcpConnected: (servers, tools) =>
+    `Connecté : ${servers > 1 ? `${servers} serveurs, ` : ""}${tools} outil${tools > 1 ? "s" : ""}.`,
+  mcpUnknown: "Ce serveur n'existe plus.",
+  mcpImportBad: "Aucun serveur trouvé. Colle un JSON avec « mcpServers » ou « servers ».",
   tools: {
     openApps: "Vérification des applications ouvertes",
     pcStatus: "Vérification de l'état du PC",
@@ -174,6 +198,7 @@ const fr: Messages = {
     desktopClick: (id) => `Bureau : clic sur [${id}]`,
     desktopType: (id) => (id ? `Bureau : saisie dans [${id}]` : "Bureau : saisie"),
     desktopKeys: (keys) => `Bureau : touches ${keys}`,
+    mcp: (server, tool) => `${server} : ${tool}`,
   },
   periods: {
     today: "aujourd'hui",
@@ -226,6 +251,16 @@ const ar: Messages = {
   onlyOwnRemovable: "لا يمكن حذف إلا الذكاء الذي أضفته.",
   backupMustBeCompatible: "لا يمكن أن يكون الاحتياطي إلا ذكاءً متوافقًا مع OpenAI.",
   pricesInvalid: "يجب أن تكون الأسعار أرقامًا بالدولار لكل مليون توكن.",
+  mcpNeedsName: "أعطِ الخادم اسمًا.",
+  mcpNeedsCommand: "اكتب الأمر الذي يشغّل الخادم، أو عنوانه URL.",
+  mcpBadUrl: "يجب أن يبدأ العنوان بـ http:// أو https://",
+  mcpBadEnv: (line) => `اكتب كل متغير بالشكل NAME=value: «${line}»`,
+  mcpNotFound: (cmd) => `لم يتم العثور على «${cmd}» في هذا الحاسوب. ثبّته، أو اكتب مساره الكامل.`,
+  mcpTimeout: (s) => `لم يجب الخادم خلال ${s} ثانية.`,
+  mcpStopped: "توقف الخادم.",
+  mcpConnected: (servers, tools) => `تم الاتصال: ${servers > 1 ? `${servers} خوادم، ` : ""}${tools} أداة.`,
+  mcpUnknown: "هذا الخادم لم يعد موجودًا.",
+  mcpImportBad: "لم يتم العثور على خوادم. الصق JSON فيه «mcpServers» أو «servers».",
   tools: {
     openApps: "فحص التطبيقات المفتوحة",
     pcStatus: "فحص حالة الحاسوب",
@@ -257,6 +292,7 @@ const ar: Messages = {
     desktopClick: (id) => `سطح المكتب: النقر على [${id}]`,
     desktopType: (id) => (id ? `سطح المكتب: الكتابة في [${id}]` : "سطح المكتب: الكتابة"),
     desktopKeys: (keys) => `سطح المكتب: الضغط على ${keys}`,
+    mcp: (server, tool) => `${server}: ${tool}`,
   },
   periods: { today: "اليوم", yesterday: "أمس", last_7_days: "آخر 7 أيام", last_30_days: "آخر 30 يومًا" },
 };

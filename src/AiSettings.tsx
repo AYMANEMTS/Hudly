@@ -9,7 +9,9 @@ import { type Strings, useT } from "./i18n";
 type Check = Extract<ServerMessage, { type: "providerCheck" }>;
 type Saved = Extract<ServerMessage, { type: "providerSaved" }>;
 
-export type AskCore = <T extends Check | Saved>(msg: ClientMessage & { reqId: string }) => Promise<T>;
+type McpSaved = Extract<ServerMessage, { type: "mcpSaved" }>;
+
+export type AskCore = <T extends Check | Saved | McpSaved>(msg: ClientMessage & { reqId: string }) => Promise<T>;
 
 interface Preset {
   id: string;

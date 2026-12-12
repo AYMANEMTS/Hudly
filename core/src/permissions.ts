@@ -51,9 +51,12 @@ export const DEFAULT_PERMISSIONS: Permissions = {
   projects: "allow",
   work: "allow",
   memory: "allow",
+  // Third-party servers can do anything: confirm each call until the user trusts them.
+  mcp: "ask",
 };
 
 export function groupOf(tool: string): ToolGroup | null {
+  if (tool.startsWith("mcp__")) return "mcp";
   return GROUP_OF[tool] ?? null;
 }
 

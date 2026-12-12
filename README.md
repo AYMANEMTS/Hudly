@@ -13,6 +13,7 @@ Everything else stays on your machine.
 - **Knows your work.** "What did I do today?", "make my standup", "where am I on the shop API?" Hudly reads your own git commits across all your repos and, if you allow it, your Claude Code and Codex sessions.
 - **Knows your projects.** Finds every git repo on the PC, recognises the same repo on another PC by its remote, and opens it in VS Code, Explorer or a terminal.
 - **Acts on the PC.** Opens apps, files and sites, reads and writes the clipboard, runs PowerShell, drives a real browser, and uses any Windows app through UI Automation.
+- **Uses your other tools.** Connect any MCP server (GitHub, Jira, Slack, databases...) in Settings → MCP, or paste the JSON config a server documents. Hudly asks before each of its actions.
 - **Remembers.** Facts, preferences and reminders ("remind me tomorrow at 10 to send the invoice") stay between chats. You see and delete everything in Settings → Memory.
 - **Asks first.** Anything risky (PowerShell, sending, deleting, paying, closing a window) waits for your OK. Passwords and keys are never typed or stored by the assistant.
 - **Speaks your language.** The app in English, French or Arabic (right to left); answers in those and in Moroccan Darija.
@@ -63,6 +64,7 @@ The first run compiles the Rust side, which takes a few minutes. Hudly then open
 | **Tasks**       | Which AI and model chats, listens (speech to text) and speaks (text to speech, or the Windows voice)                                                            |
 | **Assistant**   | Its name, your name, one line about you, personality, extra wishes, and the answer language                                                                     |
 | **Voice**       | Voice, speed and pitch                                                                                                                                          |
+| **MCP**         | Servers whose tools the assistant can use: a command on this PC or a URL. Tokens are encrypted; each action asks first by default                               |
 | **Work**        | Whether Hudly may read your Claude Code and Codex history (off by default; git is always used)                                                                  |
 | **Memory**      | Everything Hudly remembers, with a delete button for each item                                                                                                  |
 | **Permissions** | Allow, ask or block each kind of action, and the log of every action taken                                                                                      |

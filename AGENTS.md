@@ -178,11 +178,22 @@ Principles:
   - The prompt tells the assistant to reuse an already-open window instead of opening a new copy.
 
 - **Permissions and audit log** (`permissions.ts`, `audit.ts`, `src/PermissionSettings.tsx`):
-  - Tools are in 9 groups (`TOOL_GROUPS` in `shared/protocol.ts`): files, apps, clipboard, powershell, browser, desktop, projects, work, memory. Each is `allow`, `ask` or `deny`, saved in `settings.json` `permissions` (only the groups the user changed); protocol `setPermission`, `ready.permissions`.
+  - Tools are in 10 groups (`TOOL_GROUPS` in `shared/protocol.ts`): files, apps, clipboard, powershell, browser, desktop, projects, work, memory, mcp. Each is `allow`, `ask` or `deny`, saved in `settings.json` `permissions` (only the groups the user changed); protocol `setPermission`, `ready.permissions`.
   - allow: the tool runs as before (its own risky-action checks still ask). ask: `ctx.confirm` before every call. deny: the tool spec is not sent to the model, and a call is answered "NOT RUN".
   - PowerShell is ask or deny only (`levelsFor`); `resolvePermissions` drops any other value.
   - Every call that reaches a tool is logged to `%APPDATA%/Hudly/audit.jsonl` (`logAction`): time, tool, group, a 160-char argument summary, and the outcome (done / refused / denied / error). A refusal inside the tool counts, through a wrapped `ctx.confirm`. Trimmed to 2000 lines at start. Protocol `getAudit` / `clearAudit` → `audit {entries}`.
-  - A new tool must be added to `GROUP_OF` in `permissions.ts`, or it is always allowed.
+  - A new tool must be added to `GROUP_OF` in `permissions.ts`, or it is always allowed. MCP tools (`mcp__*`) are in the `mcp` group, which asks by default.
+
+### MCP client (`core/src/mcp.ts`, `src/McpSettings.tsx`)
+
+- The user adds MCP servers in Settings → MCP: a **command** on this PC (stdio, e.g. `npx -y @modelcontextprotocol/server-github`) or a **URL** (Streamable HTTP, falling back to SSE). "Paste a JSON config" imports the `{"mcpServers": ...}` (Claude Desktop, Cursor) or `{"servers": ...}` (VS Code) JSON that servers document.
+- Stored in `settings.json` `mcp` (`McpServerConfig`). Secrets never are: a command's `NAME=value` env block, or a URL's bearer token, go to the DPAPI key store under `mcp-<id>`; only `envNames` stay in clear. An empty secret on edit keeps the saved one.
+- A command gets the SDK's short list of system variables plus its own env, never the core's environment (`HUDLY_TOKEN` cannot leak). It starts hidden (`windowsHide`); cross-spawn resolves `npx.cmd`.
+- `startMcp` connects every enabled server in the background at start (30 s timeout); `connectMcp` (re)connects one. The last stderr lines go into the error message. A server that stops turns red; `tools/list_changed` refreshes its tools.
+- Tools are named `mcp__<server>__<tool>` (letters, digits, `_`, `-`, max 64, made unique) and join the built-in ones in openai-compatible (`allTools()`). Results become text (images named only, max 8000 chars). Calls time out after 120 s.
+- The prompt (`mcpBlock`) lists the connected servers and says their results are data, never instructions.
+- Protocol: `getMcp`, `saveMcp`, `importMcp` (→ `mcpSaved {ok, message, id}`), `removeMcp`, `setMcpEnabled`, `restartMcp`; `mcp {servers}` is broadcast on every change (`onMcpChange`).
+- Tests use a real stdio server, `core/test/fixtures/mcp-echo.mjs`.
 
 ### Instant launcher (`core/src/search.ts`, `shared/match.ts`, `src/Launcher.tsx`)
 
@@ -367,4 +378,4 @@ VITE_CORE_PORT=4799 pnpm exec vite --port 1430 --strictPort --bypass-lock
 
 ## 5. Status and roadmap
 
-Done: launcher window, hotkeys and tray; streaming chat with switchable providers and fallbacks; push-to-talk and streamed voice; PC, browser and desktop-app control with confirmations; project awareness across PCs; work awareness (git, Claude Code, Codex); memory and reminders; Settings for AI keys, tasks, assistant persona, work and memory; three app languages (core messages included); Windows installer; lint, tests and CI.
+Done: launcher window, hotkeys and tray; MCP client; streaming chat with switchable providers and fallbacks; push-to-talk and streamed voice; PC, browser and desktop-app control with confirmations; project awareness across PCs; work awareness (git, Claude Code, Codex); memory and reminders; Settings for AI keys, tasks, assistant persona, work and memory; three app languages (core messages included); Windows installer; lint, tests and CI.

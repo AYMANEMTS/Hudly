@@ -31,6 +31,13 @@ export type ClientMessage =
       /** Tried in order when the main model fails (up to 3). */
       fallbackModels?: string[];
     }
+  /** Settings → MCP. Answered with "mcp" (and "mcpSaved" for save/import). */
+  | { type: "getMcp" }
+  | { type: "saveMcp"; reqId: string; id?: string; name: string; command?: string; url?: string; secret?: string }
+  | { type: "importMcp"; reqId: string; json: string }
+  | { type: "removeMcp"; id: string }
+  | { type: "setMcpEnabled"; id: string; enabled: boolean }
+  | { type: "restartMcp"; id: string }
   /** The app language: the core's own messages (errors, status lines) follow it. */
   | { type: "setUiLang"; lang: UiLang }
   /** Can each AI be reached right now? Answered with "health". */
@@ -65,6 +72,24 @@ export type ClientMessage =
   | { type: "deleteSession"; id: string }
   /** Launcher: open a result. Projects open in VS Code unless `app` says otherwise. */
   | { type: "launch"; kind: "project" | "app"; id: string; app?: "vscode" | "explorer" | "terminal" };
+
+/** An MCP server added in Settings → MCP, with its live state. Secrets never come back: only names. */
+export interface McpServerInfo {
+  id: string;
+  name: string;
+  enabled: boolean;
+  /** Command line, for a server started on this PC. */
+  command?: string;
+  /** Address, for a remote server. */
+  url?: string;
+  /** Names of the environment variables saved for it (values stay in the core). */
+  envNames: string[];
+  /** An env block or a bearer token is saved. */
+  hasSecret: boolean;
+  state: "off" | "connecting" | "ready" | "error";
+  message?: string;
+  tools: string[];
+}
 
 /** Languages of the app itself (menus, errors, status lines). The answer language is separate. */
 export const UI_LANG_IDS = ["en", "fr", "ar"] as const;
@@ -140,6 +165,7 @@ export const TOOL_GROUPS = [
   "projects",
   "work",
   "memory",
+  "mcp",
 ] as const;
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
 export type Permissions = Record<ToolGroup, PermissionLevel>;
@@ -277,6 +303,8 @@ export type ServerMessage =
   | { type: "done"; id: string; sessionId: string; model: string; usage?: ReplyUsage }
   | { type: "usage"; report: UsageReport }
   | { type: "health"; results: Record<string, ProviderHealth> }
+  | { type: "mcp"; servers: McpServerInfo[] }
+  | { type: "mcpSaved"; reqId: string; ok: boolean; message: string; id?: string }
   /** Part of the spoken answer: MP3 or WAV (base64), played in `seq` order. `audio: null` = nothing to play (end marker or skipped). */
   | { type: "speech"; id: string; seq: number; audio: string | null; last: boolean }
   | { type: "error"; id: string | null; message: string }

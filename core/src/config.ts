@@ -128,6 +128,31 @@ interface UserSettings {
   work?: Partial<WorkSettings>;
   /** Settings → Permissions: only the groups the user changed. */
   permissions?: Partial<Record<ToolGroup, PermissionLevel>>;
+  /** Settings → MCP: servers whose tools the assistant can use. */
+  mcp?: Record<string, McpServerConfig>;
+}
+
+/**
+ * An MCP server: a command started on this PC (stdio) or a URL (Streamable HTTP).
+ * Secrets never sit here: a command's environment values, or a URL's bearer token, are in the
+ * key store under keyId. Only the variable names are kept in clear, to show them in Settings.
+ */
+export interface McpServerConfig {
+  name: string;
+  enabled: boolean;
+  command?: string;
+  args?: string[];
+  url?: string;
+  envNames?: string[];
+  keyId?: string;
+}
+
+export function loadMcpServers(): Record<string, McpServerConfig> {
+  return loadUserSettings().mcp ?? {};
+}
+
+export function saveMcpServers(servers: Record<string, McpServerConfig>): void {
+  saveUserSettings({ ...loadUserSettings(), mcp: servers });
 }
 
 function loadUserSettings(): UserSettings {

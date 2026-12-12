@@ -16,7 +16,7 @@ import { SESSIONS_DIR } from "../sessions.ts";
 import { unreachableReason } from "../health.ts";
 import type { ReplyUsage } from "../../../shared/protocol.ts";
 
-const ALL_TOOLS: Tool[] = [
+const BUILT_IN: Tool[] = [
   ...MEMORY_TOOLS,
   ...PROJECT_TOOLS,
   ...WORK_TOOLS,
@@ -24,8 +24,12 @@ const ALL_TOOLS: Tool[] = [
   ...BROWSER_TOOLS,
   ...DESKTOP_TOOLS,
 ];
+
+/** Built-in tools plus those of every connected MCP server (they change as servers come and go). */
+const allTools = (): Tool[] => [...BUILT_IN, ...mcpTools()];
 import { type ChatEvent, type ChatRequest, friendlyError, ProviderError } from "./types.ts";
 import { m } from "../messages.ts";
+import { mcpTools } from "../mcp.ts";
 
 type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 type ToolSpec = OpenAI.Chat.Completions.ChatCompletionTool;
@@ -81,10 +85,11 @@ export function describe(err: unknown, p: Pick<OpenAICompatibleProvider, "baseUr
   return { message, fatal: status === 401 };
 }
 
-const toolSpecs: ToolSpec[] = ALL_TOOLS.map((t) => ({
-  type: "function",
-  function: { name: t.name, description: t.description, parameters: t.parameters },
-}));
+const toolSpecs = (): ToolSpec[] =>
+  allTools().map((t) => ({
+    type: "function",
+    function: { name: t.name, description: t.description, parameters: t.parameters },
+  }));
 
 /** A tool call as streamed, plus any provider-specific fields (Gemini's thought signature) to send back unchanged. */
 interface ToolCall {
@@ -234,7 +239,7 @@ async function runTool(
   call: ToolCall,
   _req: ChatRequest,
 ): Promise<{ tool: Tool | undefined; args: Record<string, unknown>; result?: string }> {
-  const tool = ALL_TOOLS.find((t) => t.name === call.name);
+  const tool = allTools().find((t) => t.name === call.name);
   if (!tool) return { tool, args: {}, result: `Unknown tool "${call.name}".` };
   try {
     return { tool, args: JSON.parse(call.arguments || "{}") as Record<string, unknown> };
@@ -256,7 +261,7 @@ export async function* chatOpenAICompatible(p: OpenAICompatibleProvider, req: Ch
   const specs =
     p.tools === false
       ? []
-      : toolSpecs.filter((s) => s.type !== "function" || permissionOf(s.function.name, req.permissions) !== "deny");
+      : toolSpecs().filter((s) => s.type !== "function" || permissionOf(s.function.name, req.permissions) !== "deny");
   const ctx = { confirm: req.confirm, signal: req.signal };
 
   let models = plan(p);
