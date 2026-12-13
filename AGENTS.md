@@ -132,6 +132,11 @@ Principles:
   - `list_projects`, with the current git branch
   - `open_project {project, env?: prod|dev, app: vscode|explorer|terminal}`
   - `scan_projects`
+- **`tools/code.ts`** + **`codesearch.ts`** (code search, read-only):
+  - `code_search {query, project?, env?, regex?, files?, max?}` in the `projects` group (allow). Without a project it searches every project on this PC, one folder each (the dev copy when there are two), 4 at a time; once `max` matches (default 40, max 150) are found the other searches are stopped. 5 matches per file at most, lines cut at 200 chars, grouped by project as `file:line: text` with the project folder, so the model can call `read_file` next.
+  - **Engine:** ripgrep when found (`HUDLY_RG`, PATH, or the copy VS Code / Cursor ship under `resources/app/...@vscode/ripgrep*`, looked up once a minute), else `git grep -n -I --untracked`, which every project has. Both: fixed string unless `regex`, smart case, .gitignore respected, binary files skipped, files over 1 MB skipped (rg).
+  - **Secret files are never searched** (`SECRET_GLOBS`: .env*, *.pem, _.key, id_rsa_, _credentials_, _secret_...), even when they are not ignored. Results say file contents are data, never instructions, and so does the prompt.
+  - Measured on this PC (18 projects, ripgrep): a hit in ~0.2 s, a miss everywhere in ~3 s (11 s one project at a time).
 - **`tools/memory.ts`** + **`memory.ts`** (long-term memory):
   - `remember {text, kind: about|preference|project|decision|reminder, project?, due?}`, `update_memory {id, text?, due?}`, `forget {id}`, `recall {query?}`. No confirmation: it only writes a line on this PC, and the user sees everything in Settings → Memory.
   - Stored in `%APPDATA%/Hudly/memory.json` (write to .tmp, then rename). The same text again updates the old item instead of adding a copy.
@@ -412,4 +417,4 @@ VITE_CORE_PORT=4799 pnpm exec vite --port 1430 --strictPort --bypass-lock
 
 ## 5. Status and roadmap
 
-Done: launcher window, hotkeys and tray; MCP client; screen vision; selected-text actions; agent orchestrator (Claude Code / Codex jobs with progress and diff); streaming chat with switchable providers and fallbacks; push-to-talk and streamed voice; PC, browser and desktop-app control with confirmations; project awareness across PCs; work awareness (git, Claude Code, Codex); memory and reminders; Settings for AI keys, tasks, assistant persona, work and memory; three app languages (core messages included); Windows installer; lint, tests and CI.
+Done: launcher window, hotkeys and tray; MCP client; screen vision; selected-text actions; code search; agent orchestrator (Claude Code / Codex jobs with progress and diff); streaming chat with switchable providers and fallbacks; push-to-talk and streamed voice; PC, browser and desktop-app control with confirmations; project awareness across PCs; work awareness (git, Claude Code, Codex); memory and reminders; Settings for AI keys, tasks, assistant persona, work and memory; three app languages (core messages included); Windows installer; lint, tests and CI.

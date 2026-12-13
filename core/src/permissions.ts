@@ -32,6 +32,8 @@ const GROUP_OF: Record<string, ToolGroup> = {
   list_projects: "projects",
   open_project: "projects",
   scan_projects: "projects",
+  // Read-only, inside the user's own projects (secret files are skipped).
+  code_search: "projects",
   work_activity: "work",
   project_context: "work",
   remember: "memory",

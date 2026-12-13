@@ -8,6 +8,7 @@ import { PC_TOOLS, type Tool, truncate } from "../tools/pc.ts";
 import { BROWSER_TOOLS } from "../tools/browser.ts";
 import { DESKTOP_TOOLS } from "../tools/desktop.ts";
 import { PROJECT_TOOLS } from "../tools/projects.ts";
+import { CODE_TOOLS } from "../tools/code.ts";
 import { WORK_TOOLS } from "../tools/work.ts";
 import { MEMORY_TOOLS } from "../tools/memory.ts";
 import { auditDetail, logAction } from "../audit.ts";
@@ -19,6 +20,7 @@ import type { ReplyUsage } from "../../../shared/protocol.ts";
 const BUILT_IN: Tool[] = [
   ...MEMORY_TOOLS,
   ...PROJECT_TOOLS,
+  ...CODE_TOOLS,
   ...WORK_TOOLS,
   ...PC_TOOLS,
   ...BROWSER_TOOLS,
