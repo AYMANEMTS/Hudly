@@ -19,6 +19,8 @@ import {
   setPersona,
   setPermission,
   setWork,
+  setWakeEnabled,
+  wakeEnabled,
   setTask,
   setVoiceSettings,
   userProviderIds,
@@ -38,6 +40,7 @@ import { Speaker } from "./speaker.ts";
 import { listenSettings, speakSettings, speechToText, voiceOptions } from "./voice.ts";
 import { type ChatEvent, type ChatRequest, ProviderError } from "./providers/types.ts";
 import { isUiLang, m, messageLang } from "./messages.ts";
+import { applyWake, onWake, wakeInfo } from "./desktop/wake.ts";
 import { grabSelection, pasteText, selectionPrompt, translateTarget } from "./selection.ts";
 import {
   agentDiff,
@@ -246,6 +249,7 @@ function readyMessage(): ServerMessage {
     selectionHotkey: config.selectionHotkey ?? null,
     persona: personaOf(config),
     work: config.work,
+    wake: wakeInfo(),
     permissions: config.permissions,
     tasks: {
       chat: { provider: config.provider, model: config.providers[config.provider]?.model ?? "" },
@@ -449,6 +453,9 @@ loadUiLang();
 void refreshApps();
 // MCP servers start in the background; their tools join as each one is ready.
 startMcp();
+// Wake word: only "it was heard" leaves the listener; the UI then records the question itself.
+onWake((e) => broadcast(e.type === "heard" ? { type: "wake" } : { type: "wakeState", wake: e.info }));
+applyWake(wakeEnabled(), loadConfig().assistantName);
 for (const sig of ["SIGINT", "SIGTERM"] as const)
   process.on(sig, () => {
     stopAllAgents();
@@ -513,6 +520,8 @@ wss.on("connection", (ws, req) => {
     } else if (msg.type === "setPersona") {
       try {
         setPersona(msg.persona);
+        // A new name is a new wake phrase.
+        applyWake(wakeEnabled(), loadConfig().assistantName);
         broadcast(readyMessage());
       } catch (err) {
         send(ws, { type: "error", id: null, message: err instanceof Error ? err.message : String(err) });
@@ -527,6 +536,10 @@ wss.on("connection", (ws, req) => {
       }
     } else if (msg.type === "forgetAllMemory") {
       forgetAll();
+    } else if (msg.type === "setWake") {
+      setWakeEnabled(msg.enabled);
+      applyWake(msg.enabled, loadConfig().assistantName);
+      broadcast(readyMessage());
     } else if (msg.type === "setWork") {
       setWork(msg.work);
       broadcast(readyMessage());

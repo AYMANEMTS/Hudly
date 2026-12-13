@@ -5,6 +5,7 @@
 //   hudly.config.json          clean product defaults (user changes go to %APPDATA%/Hudly/settings.json)
 //   core/index.mjs             the whole core in one file (TypeScript stripped, deps inlined)
 //   core/desktop.ps1           the Windows UI Automation helper, read at runtime
+//   core/wake.ps1              the wake word listener (Windows speech recognition)
 //   core/node_modules/playwright-core   kept as files: it reads its own package files at runtime
 //
 // The Claude Agent SDK is left out (it spawns its own CLI from its package folder); the core
@@ -52,6 +53,7 @@ const playwright = dirname(realpathSync(requireCore.resolve("playwright-core/pac
 cpSync(playwright, join(OUT, "core", "node_modules", "playwright-core"), { recursive: true, dereference: true });
 
 cpSync(join(CORE, "src", "desktop", "desktop.ps1"), join(OUT, "core", "desktop.ps1"));
+cpSync(join(CORE, "src", "desktop", "wake.ps1"), join(OUT, "core", "wake.ps1"));
 // The repo config is already the clean product default: no providers, no user name.
 cpSync(join(ROOT, "hudly.config.json"), join(OUT, "hudly.config.json"));
 cpSync(process.execPath, join(OUT, "node.exe"));

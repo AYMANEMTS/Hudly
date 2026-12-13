@@ -276,6 +276,8 @@ export async function* chatOpenAICompatible(p: OpenAICompatibleProvider, req: Ch
   let usage: ReplyUsage | undefined;
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
+    // Stopped (the Stop button, or the user talking over it) while a tool ran: no new round.
+    if (req.signal.aborted) break;
     const turn: Turn = yield* streamTurn(api, p, messages, models, specs, reply.length > 0, req.signal);
     usedModel = turn.model;
     usage = addUsage(usage, turn.usage);

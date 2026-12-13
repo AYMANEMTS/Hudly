@@ -95,6 +95,12 @@ const en = {
   },
   selectedIn: (app: string) => `Selected in ${app}`,
   dropSelection: "Drop the selected text",
+  wakeWord: "Wake word",
+  wakeHint: (phrase: string) =>
+    `Say "${phrase}" to talk without the hotkey; saying it also stops an answer. Windows listens on this PC only, nothing is sent until you say it.`,
+  wakeListening: (phrase: string) => `Listening for "${phrase}". Say it, then your question.`,
+  wakeError: "The wake word is not working",
+  wakeNeedsListen: "Choose who listens in Tasks → Listen first.",
   askSelection: "Ask about the selected text…",
   noSelection: (hotkey: string) => `No text selected. Select some text in any app, then press ${hotkey}.`,
   paste: "Paste",
@@ -370,6 +376,12 @@ const fr: Strings = {
   },
   selectedIn: (app: string) => `Sélectionné dans ${app}`,
   dropSelection: "Retirer le texte sélectionné",
+  wakeWord: "Mot d'appel",
+  wakeHint: (phrase: string) =>
+    `Dis « ${phrase} » pour parler sans raccourci ; le dire arrête aussi une réponse. Windows écoute sur ce PC seulement, rien n'est envoyé avant que tu le dises.`,
+  wakeListening: (phrase: string) => `À l'écoute de « ${phrase} ». Dis-le, puis ta question.`,
+  wakeError: "Le mot d'appel ne fonctionne pas",
+  wakeNeedsListen: "Choisis d'abord qui écoute dans Tâches → Écouter.",
   askSelection: "Pose une question sur le texte sélectionné…",
   noSelection: (hotkey: string) =>
     `Aucun texte sélectionné. Sélectionne du texte dans n'importe quelle app, puis appuie sur ${hotkey}.`,
@@ -641,6 +653,12 @@ const ar: Strings = {
   },
   selectedIn: (app: string) => `محدد في ${app}`,
   dropSelection: "إزالة النص المحدد",
+  wakeWord: "كلمة النداء",
+  wakeHint: (phrase: string) =>
+    `قل "${phrase}" لتتحدث دون اختصار؛ قولها يوقف الجواب أيضا. ويندوز يستمع على هذا الحاسوب فقط، ولا يُرسل شيء قبل أن تقولها.`,
+  wakeListening: (phrase: string) => `في انتظار "${phrase}". قلها، ثم سؤالك.`,
+  wakeError: "كلمة النداء لا تعمل",
+  wakeNeedsListen: "اختر أولا من يستمع في المهام ← الاستماع.",
   askSelection: "اسأل عن النص المحدد…",
   noSelection: (hotkey: string) => `لا يوجد نص محدد. حدد نصا في أي تطبيق، ثم اضغط ${hotkey}.`,
   paste: "الصق",

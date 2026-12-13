@@ -58,6 +58,7 @@ export type ClientMessage =
   | { type: "setPersona"; persona: Partial<Persona> }
   /** Settings → Work: what the assistant may read to know the user's work. */
   | { type: "setWork"; work: Partial<WorkSettings> }
+  | { type: "setWake"; enabled: boolean }
   /** Settings → Memory: get the list (answered with "memory"), delete one item, or all of them. */
   | { type: "getMemory" }
   | { type: "forgetMemory"; id: string }
@@ -252,6 +253,15 @@ export interface MemoryItem {
 }
 
 /** Settings → Work. Git activity is always on; the coding-agent history is opt-in. */
+/** Wake word ("Hey Hudly"): Windows speech recognition on this PC, off until the user turns it on. */
+export interface WakeInfo {
+  enabled: boolean;
+  state: "off" | "starting" | "listening" | "error";
+  /** What to say, e.g. "Hey Hudly". */
+  phrase: string;
+  message?: string;
+}
+
 export interface WorkSettings {
   /** Read Claude Code and Codex sessions on this PC (they can hold client code and secrets). */
   agentSessions: boolean;
@@ -353,6 +363,7 @@ export type ServerMessage =
       tasks: Tasks;
       persona: Persona;
       work: WorkSettings;
+      wake: WakeInfo;
       permissions: Permissions;
       voice: { current: string; options: string[]; speed: number; pitch: number } | null;
     }
@@ -374,6 +385,9 @@ export type ServerMessage =
   /** Answer to grabSelection; `text` is empty when nothing was selected. */
   | { type: "selection"; reqId: number; text: string; app: string; error?: string }
   | { type: "pasted"; ok: boolean; message?: string }
+  /** The wake word was heard: listen for the question (and stop talking, if it was). */
+  | { type: "wake" }
+  | { type: "wakeState"; wake: WakeInfo }
   | { type: "mcpSaved"; reqId: string; ok: boolean; message: string; id?: string }
   /** Part of the spoken answer: MP3 or WAV (base64), played in `seq` order. `audio: null` = nothing to play (end marker or skipped). */
   | { type: "speech"; id: string; seq: number; audio: string | null; last: boolean }

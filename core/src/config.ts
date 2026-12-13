@@ -130,6 +130,8 @@ interface UserSettings {
   persona?: Partial<Persona>;
   /** Settings → Work. */
   work?: Partial<WorkSettings>;
+  /** Settings → Voice: listen for "Hey <name>" (off by default: the mic stays open). */
+  wake?: { enabled?: boolean };
   /** Settings → Permissions: only the groups the user changed. */
   permissions?: Partial<Record<ToolGroup, PermissionLevel>>;
   /** Settings → Work: paths to Claude Code / Codex set by hand (else they are looked for). */
@@ -346,6 +348,16 @@ export function personaOf(config: AppConfig): Persona {
     personalityNote: config.personalityNote ?? "",
     language: config.language ?? "auto",
   };
+}
+
+/** Settings → Voice: the wake word on or off. */
+export function setWakeEnabled(enabled: boolean): void {
+  const user = loadUserSettings();
+  saveUserSettings({ ...user, wake: { ...user.wake, enabled } });
+}
+
+export function wakeEnabled(): boolean {
+  return loadUserSettings().wake?.enabled === true;
 }
 
 /** Settings → Work. */

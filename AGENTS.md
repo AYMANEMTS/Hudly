@@ -78,6 +78,7 @@ Principles:
   - `search {reqId, query}`, `launch {kind, id, app?}` (launcher)
   - `voice {id, audio(base64 WAV), sessionId, speak?}`
   - `stop {id}`
+  - `setWake {enabled}` (wake word on/off)
   - `confirm {callId, approved}`
   - `setProvider {provider}`
   - `setVoice {voice?, speed?, pitch?}`
@@ -92,6 +93,7 @@ Principles:
   - `tool` (status line or tool name)
   - `confirm` (asks the user to approve)
   - `speech {seq, audio mp3 base64 | null, last}`
+  - `wake` (the wake word was heard), `wakeState {wake}`
   - `selection {reqId, text, app, error?}`, `pasted {ok, message?}`
   - `done {sessionId, model}`
   - `error`
@@ -293,6 +295,13 @@ Principles:
   - `speakable()` strips code, tables and emoji, and maps 3/7/9 to letters inside words.
 - **UI player:** `SpeechPlayer` keeps a Web Audio queue. Pitch is applied through `playbackRate` (the gateway has no pitch control). An analyser drives the status light level (`--lvl`). Audio is unlocked on the first click or key press (autoplay policy).
 - **Sync:** the UI holds the message text until `player.onStart`, the last speech message, an error, or 7 s, so text and voice appear together. Measured: first text ~0.9 s, first audio ~2.5 s.
+- **Wake word** (`core/src/desktop/wake.ts` + `wake.ps1`): "Hey <name>" / "OK <name>" / "Hi <name>" (`wakePhrases`, follows the assistant's name). Off by default; Settings → Wake word (`setWake`, `settings.json` `wake.enabled`, `ready.wake`). It needs a Listen choice, since the question itself still goes through STT.
+  - A separate hidden PowerShell runs Windows' own speech recognizer (System.Speech, offline) on the default mic, so no audio leaves the PC until the phrase is heard. Installed recognizers here: en-US and fr-FR; it prefers en-US.
+  - The grammar is the phrases alone plus a **dictation grammar that competes with it**: with only the phrases, any speech would be matched to them. Ordinary talk lands in dictation and is ignored. Phrases inside a sentence are not heard (wildcards only added false alarms). Confidence ≥ 0.6, repeats within 2 s dropped.
+  - Lines on stdout: `READY`, `WAKE <conf> <text>`, `ERROR`. A crash restarts it up to 3 times a minute, then `wakeState` shows the error. Changing the assistant's name restarts it.
+  - Tests feed it WAV files made with the Windows voice (`HUDLY_WAKE_WAV`) instead of the mic: the phrase is heard (0.9+), "Hey buddy..." and ordinary sentences are not.
+  - **UI:** `wake` shows the window, plays a short tone and records **hands-free**: it stops by itself after 1.3 s of silence once speech was heard (mic level > 0.25), drops the clip if nothing was said in 6 s, and stops at 20 s. `Recorder.start` opens the mic once even if two starts race (React dev mounts two connections).
+- **Barge-in:** starting to record (the hotkey, the mic button or the wake word) stops the voice and sends `stop` for the answer still running. A confirmation waiting at that moment is refused, and the provider starts no new round after a stopped tool.
 - **Settings:** `voice` in the config holds `ttsVoice`, `voices`, `ttsSpeed` (0.75–1.5) and `pitch` (0.85–1.3). The Settings view edits them through `setVoice`, which writes `%APPDATA%/Hudly/settings.json` (per PC, not the repo config).
 - Which provider/model listens and speaks is chosen in Settings → Tasks (below).
 
@@ -417,4 +426,4 @@ VITE_CORE_PORT=4799 pnpm exec vite --port 1430 --strictPort --bypass-lock
 
 ## 5. Status and roadmap
 
-Done: launcher window, hotkeys and tray; MCP client; screen vision; selected-text actions; code search; agent orchestrator (Claude Code / Codex jobs with progress and diff); streaming chat with switchable providers and fallbacks; push-to-talk and streamed voice; PC, browser and desktop-app control with confirmations; project awareness across PCs; work awareness (git, Claude Code, Codex); memory and reminders; Settings for AI keys, tasks, assistant persona, work and memory; three app languages (core messages included); Windows installer; lint, tests and CI.
+Done: launcher window, hotkeys and tray; wake word and barge-in; MCP client; screen vision; selected-text actions; code search; agent orchestrator (Claude Code / Codex jobs with progress and diff); streaming chat with switchable providers and fallbacks; push-to-talk and streamed voice; PC, browser and desktop-app control with confirmations; project awareness across PCs; work awareness (git, Claude Code, Codex); memory and reminders; Settings for AI keys, tasks, assistant persona, work and memory; three app languages (core messages included); Windows installer; lint, tests and CI.

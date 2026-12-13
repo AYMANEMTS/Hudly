@@ -162,6 +162,31 @@ const ScreenIcon = () => (
     <path d="M9 20h6M12 16.5V20" />
   </Icon>
 );
+// Hands-free listening (wake word): mic level that counts as speech, and how long to wait.
+const SPEECH_LEVEL = 0.25;
+const NO_SPEECH_MS = 6000;
+const END_SILENCE_MS = 1300;
+const MAX_HANDS_FREE_MS = 20_000;
+
+/** A short soft tone: "I'm listening" after the wake word (silent if audio is not unlocked yet). */
+function chime(): void {
+  try {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = 880;
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.15, ctx.currentTime + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.18);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.2);
+    osc.onended = () => void ctx.close();
+  } catch {
+    // no audio: the window and the red light still show it is listening
+  }
+}
+
 /** An answer to paste back: a lone code block loses its fences (Fix on code answers in one block). */
 function pasteable(text: string): string {
   const fenced = /^```[^\n]*\n([\s\S]*?)\n?```\s*$/.exec(text.trim());
@@ -287,13 +312,22 @@ export default function App() {
   const feedRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // Latest values for callbacks registered once (voice hotkey).
-  const live = useRef({ sessionId, busy: false, vox, provider: "", providerLabel: "", selectionHotkey: "" });
+  const live = useRef({
+    sessionId,
+    busy: false,
+    busyId: "",
+    vox,
+    provider: "",
+    providerLabel: "",
+    selectionHotkey: "",
+  });
 
   const busy = messages.find((m) => m.streaming);
   const name = info?.assistantName ?? "Hudly";
   live.current = {
     sessionId,
     busy: busy !== undefined,
+    busyId: busy?.id ?? "",
     vox,
     provider: info?.provider ?? "",
     providerLabel: info?.providers.find((p) => p.id === info.provider)?.label ?? "",
@@ -423,6 +457,16 @@ export default function App() {
           }
           break;
         }
+        case "wakeState":
+          setInfo((i) => (i ? { ...i, wake: msg.wake } : i));
+          break;
+        case "wake":
+          // "Hey Hudly": come up and listen for the question (this also stops an answer: barge-in).
+          if (recorder.current.active) break;
+          showWindow();
+          chime();
+          void startRecordingRef.current(true);
+          break;
         case "pasted":
           if (!msg.ok) {
             showWindow();
@@ -631,17 +675,49 @@ export default function App() {
   };
 
   // --- voice ----------------------------------------------------------------
-  const startRecording = useCallback(async () => {
-    if (recorder.current.active || live.current.busy) return;
-    player.current.stop();
-    setNotice(null);
-    try {
-      await recorder.current.start();
-      setRecording(true);
-    } catch (err) {
-      setNotice(`${tRef.current.mic}: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }, []);
+  // Hands-free (after the wake word): the recording ends by itself once the user stops talking.
+  const watchSilence = () => {
+    const started = performance.now();
+    let heard = false;
+    let quietSince = started;
+    const timer = setInterval(() => {
+      if (!recorder.current.active) return clearInterval(timer);
+      const now = performance.now();
+      if (recorder.current.level() > SPEECH_LEVEL) {
+        heard = true;
+        quietSince = now;
+      }
+      if (!heard && now - started > NO_SPEECH_MS) {
+        clearInterval(timer);
+        recorder.current.cancel();
+        setRecording(false);
+      } else if ((heard && now - quietSince > END_SILENCE_MS) || now - started > MAX_HANDS_FREE_MS) {
+        clearInterval(timer);
+        void stopRecordingRef.current();
+      }
+    }, 100);
+  };
+
+  const startRecording = useCallback(
+    async (handsFree = false) => {
+      if (recorder.current.active) return;
+      // Barge-in: talking (the hotkey or the wake word) stops the answer being read or written.
+      player.current.stop();
+      if (live.current.busy && live.current.busyId) {
+        core.current?.send({ type: "stop", id: live.current.busyId });
+        patch(live.current.busyId, (m) => ({ ...m, streaming: false, hold: false }));
+      }
+      setNotice(null);
+      try {
+        await recorder.current.start();
+        setRecording(true);
+        if (handsFree) watchSilence();
+      } catch (err) {
+        setNotice(`${tRef.current.mic}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+    [patch],
+  );
 
   const stopRecording = useCallback(async () => {
     if (!recorder.current.active) return;
@@ -660,6 +736,11 @@ export default function App() {
       patch(id, (m) => ({ ...m, streaming: false, error: tRef.current.offline }));
     }
   }, [patch]);
+  // The WebSocket handler is made once: it reaches the current recorder functions through these.
+  const startRecordingRef = useRef(startRecording);
+  startRecordingRef.current = startRecording;
+  const stopRecordingRef = useRef(stopRecording);
+  stopRecordingRef.current = stopRecording;
 
   // Selection hotkey: the core copies the selected text from the window that was in front; the
   // window shows itself when the answer ("selection") comes back.
@@ -1187,6 +1268,34 @@ export default function App() {
                   <MemorySettings items={memory} lang={uiLang} send={sendCore} />
                   <PermissionSettings permissions={info.permissions} audit={audit} lang={uiLang} send={sendCore} />
                   <UsageSettings report={usage} send={sendCore} />
+                </>
+              )}
+              {!setupNeeded && (
+                <>
+                  <div className="section">{t.wakeWord}</div>
+                  <div className="assistant">
+                    <div className="pills">
+                      {[false, true].map((on) => (
+                        <button
+                          key={String(on)}
+                          className={`pill ${info.wake.enabled === on ? "active" : ""}`}
+                          onClick={() => sendCore({ type: "setWake", enabled: on })}
+                          disabled={on && info.tasks.listen === "off"}
+                        >
+                          {on ? t.on : t.off}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="hint">
+                      {info.tasks.listen === "off"
+                        ? t.wakeNeedsListen
+                        : info.wake.state === "error"
+                          ? `${t.wakeError}: ${info.wake.message ?? ""}`
+                          : info.wake.state === "listening"
+                            ? t.wakeListening(info.wake.phrase)
+                            : t.wakeHint(info.wake.phrase || `Hey ${name}`)}
+                    </div>
+                  </div>
                 </>
               )}
               {info.voice && info.tasks.speak !== "off" && (

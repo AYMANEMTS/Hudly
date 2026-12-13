@@ -21,8 +21,16 @@ export class Recorder {
     return this.recorder !== null;
   }
 
-  async start(): Promise<void> {
-    if (this.recorder) return;
+  private starting: Promise<void> | null = null;
+
+  /** Two starts at once (the wake word heard on two connections) open the mic only once. */
+  start(): Promise<void> {
+    if (this.recorder) return Promise.resolve();
+    this.starting ??= this.open().finally(() => (this.starting = null));
+    return this.starting;
+  }
+
+  private async open(): Promise<void> {
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
     });
